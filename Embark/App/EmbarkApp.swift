@@ -12,6 +12,7 @@ struct EmbarkApp: App {
             PreferenceKey.showsAddressPill: true,
             PreferenceKey.peeksAtEdge: true,
             PreferenceKey.opensLinksInLittleWindow: true,
+            PreferenceKey.blocksAdsAndTrackers: true,
         ])
     }
 
@@ -92,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("Embark: Chromium failed to start")
         }
         EMBCEFRuntime.setBlocksThirdPartyCookies(UserDefaults.standard.bool(forKey: PreferenceKey.blocksThirdPartyCookies))
+        ContentBlocker.shared.start()
         #endif
         AppUpdater.shared.start()
     }

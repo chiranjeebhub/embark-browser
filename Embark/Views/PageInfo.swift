@@ -14,6 +14,8 @@ struct PageInfoPopover: View {
     /// The profile's value for sites without their own setting, per permission.
     @State private var defaults: [SitePermission: PermissionValue] = [:]
     @State private var cookieCount: Int?
+    @State private var blockedCount = 0
+    @AppStorage(PreferenceKey.blocksAdsAndTrackers) private var blocksAdsAndTrackers = true
     @State private var isDeleting = false
 
     private enum Screen { case main, connection, cookies }
@@ -57,7 +59,11 @@ struct PageInfoPopover: View {
                           tint: isSecure ? nil : .orange,
                           title: isSecure ? "Connection is secure" : "Not secure",
                           subtitle: nil) { screen = .connection }
-            if pool.usesMediaEngine(tab.id) { systemEngineRow }
+            if pool.usesMediaEngine(tab.id) {
+                systemEngineRow
+            } else if ContentBlocker.isSupported, blocksAdsAndTrackers, tab.url.host() != nil {
+                blockingRow
+            }
             Divider().padding(.vertical, 6)
             ForEach(shownPermissions) { permission in
                 PermissionRow(permission: permission, value: values[permission] ?? .default,
@@ -76,6 +82,44 @@ struct PageInfoPopover: View {
             NavigationRow(symbol: "gearshape", title: "Site settings", subtitle: nil) {
                 isPresented = false
                 showsSiteSettings = true
+            }
+        }
+    }
+
+    /// Ads and trackers blocked on this page, and a switch to let this site load them.
+    private var blockingRow: some View {
+        let blocker = ContentBlocker.shared
+        let isBlocking = !blocker.isAllowed(host)
+        return HStack(spacing: 10) {
+            Image(systemName: isBlocking ? "shield.lefthalf.filled" : "shield.slash")
+                .frame(width: 22)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Ads and trackers").font(.system(size: 13))
+                Text(!isBlocking ? "Allowed on this site"
+                     : blockedCount == 1 ? "1 blocked on this page" : "\(blockedCount) blocked on this page")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+            }
+            Spacer()
+            Toggle("Block ads and trackers", isOn: Binding(get: { isBlocking }, set: { block in
+                blocker.setAllowed(!block, host: host)
+                page?.reload()
+            }))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .help(isBlocking ? "Let this site load its ads and trackers, if it doesn't work properly"
+                             : "Block ads and trackers on this site again")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .task(id: tab.id) {
+            // The count keeps climbing while ads try to load.
+            while !Task.isCancelled {
+                blockedCount = page?.blockedRequestCount ?? 0
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }

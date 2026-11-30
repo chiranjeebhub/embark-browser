@@ -314,6 +314,8 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
         browser.clearSiteData(completion)
     }
 
+    var blockedRequestCount: Int { browser.blockedRequestCount }
+
     private func report() {
         delegate?.page(self, didChangeTitle: title, url: url)
     }

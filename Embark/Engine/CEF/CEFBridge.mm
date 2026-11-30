@@ -9,6 +9,7 @@
 #include "include/cef_download_handler.h"
 #include "include/cef_find_handler.h"
 #include "include/cef_navigation_entry.h"
+#include "include/cef_parser.h"
 #include "include/cef_image.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_request_handler.h"
@@ -22,10 +23,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <objc/runtime.h>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 // MARK: - Application
@@ -314,6 +320,63 @@ private:
     IMPLEMENT_REFCOUNTING(CookieDeleter);
 };
 
+// MARK: Content blocking
+
+// The block list is swapped as a whole, so requests on the IO thread read a consistent one
+// without holding the lock while they look up.
+using DomainSet = std::unordered_set<std::string>;
+std::mutex gBlockingLock;
+std::shared_ptr<const DomainSet> gBlockedDomains;
+std::shared_ptr<const DomainSet> gAllowedSites;
+std::atomic<bool> gBlocksContent{false};
+
+std::shared_ptr<const DomainSet> Snapshot(const std::shared_ptr<const DomainSet> &set) {
+    std::lock_guard<std::mutex> lock(gBlockingLock);
+    return set;
+}
+
+std::string LowercaseHost(const CefString &url) {
+    CefURLParts parts;
+    if (url.empty() || !CefParseURL(url, parts)) return std::string();
+    std::string host = CefString(&parts.host).ToString();
+    std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return host;
+}
+
+/// Whether a request to `host` made by a page on `pageHost` is an ad or tracker to cancel. A
+/// site's own requests always go through, so visiting a listed site directly still works.
+bool IsBlocked(const std::string &host, const std::string &pageHost) {
+    if (!gBlocksContent.load(std::memory_order_relaxed) || host.empty()) return false;
+    auto domains = Snapshot(gBlockedDomains);
+    if (!domains || domains->empty()) return false;
+    if (!pageHost.empty()) {
+        std::string pageSite = RegistrableDomain(pageHost);
+        if (RegistrableDomain(host) == pageSite) return false;
+        auto allowed = Snapshot(gAllowedSites);
+        if (allowed && allowed->count(pageSite)) return false;
+    }
+    // "a.b.tracker.com", then "b.tracker.com", then "tracker.com".
+    for (size_t start = 0; start < host.size();) {
+        if (domains->count(host.substr(start))) return true;
+        size_t dot = host.find('.', start);
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return false;
+}
+
+/// Cancels the request before it leaves.
+class BlockedRequest : public CefResourceRequestHandler {
+public:
+    cef_return_value_t OnBeforeResourceLoad(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest>,
+                                            CefRefPtr<CefCallback>) override {
+        return RV_CANCEL;
+    }
+
+private:
+    IMPLEMENT_REFCOUNTING(BlockedRequest);
+};
+
 // MARK: Downloads
 
 // Chromium numbers downloads per profile, so Embark gives each its own id across profiles.
@@ -444,6 +507,27 @@ public:
     CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
     CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+
+    // IO thread, before every request. Ads and trackers get a handler that cancels them;
+    // everything else gets none, so Chromium handles it as usual at no extra cost.
+    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
+                                                                   CefRefPtr<CefRequest> request, bool isNavigation,
+                                                                   bool isDownload, const CefString &initiator,
+                                                                   bool &) override {
+        if (isDownload) return nullptr;
+        if (isNavigation && (!frame || frame->IsMain())) {
+            blocked_ = 0;
+            return nullptr;
+        }
+        std::string pageHost = LowercaseHost(initiator);
+        if (pageHost.empty() && frame) pageHost = LowercaseHost(frame->GetURL());
+        if (!IsBlocked(LowercaseHost(request->GetURL()), pageHost)) return nullptr;
+        blocked_++;
+        static CefRefPtr<BlockedRequest> blocker = new BlockedRequest();
+        return blocker;
+    }
+
+    int BlockedCount() const { return blocked_.load(); }
 
     // Camera and microphone: use the site's saved choice, otherwise ask with Embark's prompt
     // and save the answer in the profile.
@@ -666,6 +750,7 @@ public:
 
 private:
     __weak EMBCEFBrowser *owner_;
+    std::atomic<int> blocked_{0};
     IMPLEMENT_REFCOUNTING(EmbarkClient);
 };
 
@@ -751,6 +836,41 @@ private:
     gBlocksThirdPartyCookies = block;
     for (auto &entry : gContexts) ApplyCookiePreference(entry.second);
     for (auto &entry : gPrivateContexts) ApplyCookiePreference(entry.second);
+}
+
++ (NSInteger)setContentBlockList:(NSData *)list {
+    auto domains = std::make_shared<DomainSet>();
+    domains->reserve(200000);
+    const char *bytes = (const char *)list.bytes;
+    const char *end = bytes + list.length;
+    while (bytes < end) {
+        const char *newline = (const char *)memchr(bytes, '\n', end - bytes);
+        const char *lineEnd = newline ? newline : end;
+        const char *start = bytes;
+        while (start < lineEnd && isspace((unsigned char)*start)) start++;
+        const char *stop = lineEnd;
+        while (stop > start && isspace((unsigned char)stop[-1])) stop--;
+        if (stop - start >= 2 && start[0] == '*' && start[1] == '.') start += 2;
+        if (start < stop && *start != '#' && *start != '!') {
+            std::string domain(start, stop);
+            std::transform(domain.begin(), domain.end(), domain.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+            domains->insert(std::move(domain));
+        }
+        bytes = lineEnd + 1;
+    }
+    NSInteger count = (NSInteger)domains->size();
+    std::lock_guard<std::mutex> lock(gBlockingLock);
+    gBlockedDomains = std::move(domains);
+    return count;
+}
+
++ (void)setBlocksContent:(BOOL)block { gBlocksContent = block; }
+
++ (void)setContentBlockingAllowedSites:(NSArray<NSString *> *)sites {
+    auto allowed = std::make_shared<DomainSet>();
+    for (NSString *site in sites) allowed->insert(site.lowercaseString.UTF8String);
+    std::lock_guard<std::mutex> lock(gBlockingLock);
+    gAllowedSites = std::move(allowed);
 }
 
 + (void)deleteCookiesInProfileDirectory:(NSURL *)directory completion:(void (^)(void))completion {
@@ -927,6 +1047,8 @@ private:
     auto manager = _browser->GetHost()->GetRequestContext()->GetCookieManager(nullptr);
     if (!manager || !manager->VisitAllCookies(new CookieDeleter(RegistrableDomain(url.host.UTF8String), completion))) completion();
 }
+
+- (NSInteger)blockedRequestCount { return _client ? _client->BlockedCount() : 0; }
 
 - (void)handlePermissionRequest:(NSArray<NSNumber *> *)permissions origin:(NSString *)origin
                       requestID:(uint64_t)requestID respond:(void (^)(BOOL))respond {

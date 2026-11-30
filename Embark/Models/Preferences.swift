@@ -11,6 +11,10 @@ enum PreferenceKey {
     static let newSpaceTheme = "newSpaceTheme"
     static let blocksThirdPartyCookies = "blocksThirdPartyCookies"
     static let signsOutAtLaunch = "signsOutAtLaunch"
+    /// Settings ▸ Privacy ▸ Block ads and trackers. On unless turned off.
+    static let blocksAdsAndTrackers = "blocksAdsAndTrackers"
+    /// Sites (registrable domains) where page info turned blocking off.
+    static let adBlockingAllowedSites = "adBlockingAllowedSites"
 }
 
 /// Where the command bar sends a search.

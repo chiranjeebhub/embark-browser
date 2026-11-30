@@ -67,6 +67,11 @@ How the pieces fit:
   reads the profile's `Preferences` files and each extension's manifest. The puzzle button
   in the address bar shows them; a popup is the extension's `chrome-extension://` page in
   its own CEF browser inside the popover.
+- Ads and trackers: `Store/ContentBlocker.swift` downloads HaGeZi's Multi NORMAL domain
+  list (refreshed every 3 days, saved as `Blocklist.txt`) and hands it to the bridge, which
+  cancels third-party requests to listed domains in `GetResourceRequestHandler` on the IO
+  thread. A site's own requests always load; page info turns blocking off per site.
+- Two-finger swipe for Back and Forward on Chromium pages is `Views/SwipeNavigation.swift`.
 - Helper processes run in Chromium's macOS sandbox, as in Chrome: `HelperMain.mm` starts
   it with `CefScopedSandboxContext` (which loads `libcef_sandbox.dylib` from the framework)
   before loading Chromium. A renderer that misbehaves can't read files or start programs.

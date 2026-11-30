@@ -80,6 +80,8 @@ protocol BrowserPage: AnyObject {
     func countCookies(_ completion: @escaping (Int) -> Void)
     /// Deletes the site's cookies and storage.
     func clearSiteData(_ completion: @escaping () -> Void)
+    /// Ad and tracker requests blocked on the current page (see ContentBlocker).
+    var blockedRequestCount: Int { get }
 
     /// Highlights matches of `text`; results come back through the delegate.
     func find(_ text: String, forward: Bool, findNext: Bool)
@@ -111,6 +113,7 @@ extension BrowserPage {
     func setTabMuted(_ muted: Bool) { setAudioMuted(muted) }
     func countCookies(_ completion: @escaping (Int) -> Void) { completion(0) }
     func clearSiteData(_ completion: @escaping () -> Void) { completion() }
+    var blockedRequestCount: Int { 0 }
     func find(_ text: String, forward: Bool, findNext: Bool) {}
     func stopFinding() {}
     func exitFullscreen() {}

@@ -93,6 +93,11 @@ class Browser:
             # Links from other apps open in the front window's space instead of Little windows.
             self._saved_little_windows = read_default(EMBARK_ID, "opensLinksInLittleWindow")
             subprocess.run(["defaults", "write", EMBARK_ID, "opensLinksInLittleWindow", "-bool", "NO"])
+            # The ad and tracker list Embark already downloaded, so blocking works from the
+            # first page instead of after the fresh profile fetches its own.
+            saved_list = os.path.expanduser("~/Library/Application Support/Embark/Blocklist.txt")
+            if os.path.exists(saved_list):
+                shutil.copy(saved_list, os.path.join(self.profile, "Blocklist.txt"))
             command += ["--env", f"EMBARK_DATA_DIR={self.profile}"]
             if self.port:
                 command += ["--env", f"EMBARK_REMOTE_DEBUGGING_PORT={self.port}"]
