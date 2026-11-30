@@ -10,11 +10,11 @@ final class CEFEngine: BrowserEngine {
         let browser: EMBCEFBrowser
         if profile.isPrivate == true {
             browser = EMBCEFBrowser(url: url, privateSessionID: profile.id.uuidString)
-            browser.documentScript = Self.mediaScript
+            browser.documentScript = Self.mediaScript + "\n" + SwipeScript.source
         } else {
             browser = EMBCEFBrowser(url: url, profileDirectory: directory(for: profile))
             // Notices sign-ins, for saved passwords. Private windows save none.
-            browser.documentScript = Self.mediaScript + "\n" + Self.loginScript
+            browser.documentScript = Self.mediaScript + "\n" + SwipeScript.source + "\n" + Self.loginScript
             browser.loginMessagePrefix = LoginScript.consolePrefix
         }
         // Chromium says nothing about sound, so the page reports what it plays.

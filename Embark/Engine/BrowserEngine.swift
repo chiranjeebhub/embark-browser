@@ -57,6 +57,9 @@ protocol BrowserPage: AnyObject {
     var delegate: BrowserPageDelegate? { get set }
     var canGoBack: Bool { get }
     var canGoForward: Bool { get }
+    /// Whether the engine's view does two-finger swipe for Back and Forward itself. Without it
+    /// PageSwipeTracker does it.
+    var hasNativeSwipeNavigation: Bool { get }
     func load(_ url: URL)
     func goBack()
     func goForward()
@@ -99,6 +102,7 @@ protocol BrowserPage: AnyObject {
 }
 
 extension BrowserPage {
+    var hasNativeSwipeNavigation: Bool { false }
     var security: PageSecurity { PageSecurity(isSecure: false, hasCertificateError: false, certificate: nil) }
     func permission(_ permission: SitePermission) -> PermissionValue { .default }
     func defaultPermission(_ permission: SitePermission) -> PermissionValue { .default }

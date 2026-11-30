@@ -329,9 +329,15 @@ struct PageHost: View {
     /// the window's mouse-downs instead.
     var onClick: (() -> Void)?
     @Environment(PagePool.self) private var pool
+    /// The Back or Forward arrow while two fingers swipe across the page.
+    @State private var swipe: PageSwipeTracker.Swipe?
 
     var body: some View {
-        PageContainer(tab: tab, profile: profile, onClick: onClick, engineSwitches: pool.engineSwitches)
+        PageContainer(tab: tab, profile: profile, onClick: onClick, onSwipe: { swipe = $0 },
+                      engineSwitches: pool.engineSwitches)
+            .overlay {
+                if let swipe { SwipeArrow(swipe: swipe) }
+            }
             .overlay {
                 if let article = pool.tools.readers[tab.id] {
                     ReaderView(tabID: tab.id, article: article, url: tab.url)
@@ -351,14 +357,17 @@ private struct PageContainer: NSViewRepresentable {
     let tab: BrowserTab
     let profile: Profile
     var onClick: (() -> Void)?
+    var onSwipe: (PageSwipeTracker.Swipe?) -> Void
     /// Changes when a page moves to another engine, so the new page's view is put in.
     let engineSwitches: Int
     @Environment(PagePool.self) private var pool
     @Environment(BrowserStore.self) private var store
 
+    @MainActor
     final class Coordinator {
         var onClick: (() -> Void)?
         var monitor: Any?
+        let swipes = PageSwipeTracker()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -371,19 +380,24 @@ private struct PageContainer: NSViewRepresentable {
         coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak container] event in
             if let container, event.window === container.window,
                container.bounds.contains(container.convert(event.locationInWindow, from: nil)) {
-                coordinator.onClick?()
+                MainActor.assumeIsolated { coordinator.onClick?() }
             }
             return event
         }
+        coordinator.swipes.container = container
         return container
     }
 
     static func dismantleNSView(_ container: NSView, coordinator: Coordinator) {
         coordinator.monitor.map(NSEvent.removeMonitor)
+        coordinator.swipes.stop()
     }
 
     func updateNSView(_ container: NSView, context: Context) {
         context.coordinator.onClick = onClick
+        let tabID = tab.id, pool = pool
+        context.coordinator.swipes.page = { [weak pool] in pool?.existingPage(for: tabID) }
+        context.coordinator.swipes.onChange = onSwipe
         let page = pool.page(for: tab, profile: profile)
         guard page.view.superview !== container else { Perf.tabShown(tab.id); return }
         // A page can only be in one window. If another window shows it too, it stays there
