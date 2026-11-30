@@ -154,8 +154,8 @@ private:
     CefMainArgs args(0, nullptr);
     CefSettings settings;
     settings.external_message_pump = true;
-    // The macOS sandbox needs cef_sandbox linked into every helper; turned off until then.
-    settings.no_sandbox = true;
+    // Helper processes run in Chromium's sandbox (HelperMain.mm sets it up), as in Chrome.
+    settings.no_sandbox = false;
     CefString(&settings.root_cache_path) = cacheRoot.path.UTF8String;
     CefString(&settings.cache_path) = [cacheRoot URLByAppendingPathComponent:@"Default"].path.UTF8String;
     // Our own keychain item for the cookie and password encryption key, instead of sharing

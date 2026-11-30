@@ -67,7 +67,8 @@ How the pieces fit:
   reads the profile's `Preferences` files and each extension's manifest. The puzzle button
   in the address bar shows them; a popup is the extension's `chrome-extension://` page in
   its own CEF browser inside the popover.
-- The Chromium sandbox is off for now (`no_sandbox`). Turning it on means linking
-  `cef_sandbox` into the helpers.
+- Helper processes run in Chromium's macOS sandbox, as in Chrome: `HelperMain.mm` starts
+  it with `CefScopedSandboxContext` (which loads `libcef_sandbox.dylib` from the framework)
+  before loading Chromium. A renderer that misbehaves can't read files or start programs.
 
 CI builds both engines on every pull request (`.github/workflows/build.yml`).
