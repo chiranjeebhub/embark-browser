@@ -376,6 +376,10 @@ def test_pageload(browser, server, sites):
               return {load: nav.loadEventEnd || null, requests: res.length + 1,
                       kb: Math.round(res.reduce((t, r) => t + (r.transferSize || 0), nav.transferSize || 0) / 1024)};
             })()""") if ok else None
+            # Some sites answer automated visits with a near-empty stub page (a bot check or
+            # consent wall). That isn't the site loading, so it doesn't count as a load.
+            if stats and stats.get("requests", 0) < 15:
+                stats = dict(stats, load=None, stub=True)
             row[attempt] = stats
         results.append(row)
         cold = row["cold"]
