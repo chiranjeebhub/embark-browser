@@ -20,7 +20,7 @@ final class CEFEngine: BrowserEngine {
         // Chromium says nothing about sound, so the page reports what it plays.
         browser.mediaMessagePrefix = MediaScript.consolePrefix
         browser.scriptResultPrefix = CEFPage.scriptResultPrefix
-        return CEFPage(browser: browser)
+        return CEFPage(browser: browser, url: url)
     }
 
     private static let loginScript = LoginScript.source(for: .console)
@@ -135,10 +135,21 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     private var url: URL?
     weak var delegate: BrowserPageDelegate?
 
-    init(browser: EMBCEFBrowser) {
+    /// The scripts every page of this tab runs; the ad slot script is added per site.
+    private let baseScript: String
+
+    init(browser: EMBCEFBrowser, url: URL) {
         self.browser = browser
+        baseScript = browser.documentScript ?? ""
         super.init()
         browser.delegate = self
+        updateDocumentScript(for: url)
+    }
+
+    /// Hides empty ad slots on sites where ads are blocked (see ContentBlocking).
+    private func updateDocumentScript(for url: URL?) {
+        let hides = url?.host().map { ContentBlocker.shared.hidesAdSlots(on: $0) } ?? false
+        browser.documentScript = hides ? baseScript + "\n" + ContentBlocking.hideEmptyAdSlotsScript : baseScript
     }
 
     var view: NSView { browser.view }
@@ -165,7 +176,11 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     }
 
     nonisolated func cefBrowser(_ browser: EMBCEFBrowser, didChangeURL url: URL?) {
-        MainActor.assumeIsolated { self.url = url; report() }
+        MainActor.assumeIsolated {
+            self.url = url
+            updateDocumentScript(for: url)
+            report()
+        }
     }
 
     nonisolated func cefBrowser(_ browser: EMBCEFBrowser, requestsNewTab url: URL) {

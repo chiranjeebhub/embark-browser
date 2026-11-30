@@ -62,6 +62,9 @@ final class ContentBlocker {
 
     func isAllowed(_ host: String) -> Bool { allowedSites.contains(ContentBlocking.site(of: host)) }
 
+    /// Whether pages on `host` get their empty ad slots hidden.
+    func hidesAdSlots(on host: String) -> Bool { Self.isSupported && isEnabled && !isAllowed(host) }
+
     /// Turns blocking off (or back on) for a site, from page info.
     func setAllowed(_ allowed: Bool, host: String) {
         let site = ContentBlocking.site(of: host)

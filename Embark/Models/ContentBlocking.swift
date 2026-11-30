@@ -53,3 +53,71 @@ enum ContentBlocking {
         return false
     }
 }
+
+extension ContentBlocking {
+    /// Runs in pages where blocking is on: collapses ad slots left empty because their ad was
+    /// blocked, so pages don't show grey boxes and gaps where ads would have been. A slot is an
+    /// element whose id or class names it as an ad (whole words, so "header" or "thread" never
+    /// match) or that ad networks mark (GPT, AdSense); it's hidden only while it shows nothing
+    /// but empty frames, placeholders and "Advertisement" labels.
+    static let hideEmptyAdSlotsScript = #"""
+    (() => {
+      if (window.__embarkAdSlots) return;
+      window.__embarkAdSlots = true;
+      const word = /(^|[\s_-])(ad|ads|adv|advert|advertisement|advertising|adslot|adunit|adbox|adwrap|adwrapper|adcontainer|ad-slot|ad-unit|ad-container|ad-wrapper|ad-feedback|dfp|gpt|banner-ad|sponsored-ad)(?=$|[\s_-])/i;
+      const marked = '[id^="google_ads_iframe"],[id^="div-gpt-ad"],ins.adsbygoogle,[data-google-query-id],[data-ad-slot],[data-ad-unit],[data-ad],[data-adunit],[aria-label="Advertisement" i],[aria-label="Ads" i]';
+      const label = /^\s*(advertisement|advertisements|ad|ads|sponsored|anzeige|publicité|publicidad|feedback|ad feedback|scroll to continue( with content)?|story continues below( this ad)?)\s*$/i;
+      const hidden = new WeakSet();
+
+      const isSlot = (el) => {
+        if (el.matches?.(marked)) return true;
+        const name = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '');
+        return word.test(name);
+      };
+
+      // Nothing worth showing: no real image, video, canvas or text beyond an ad label.
+      const isEmpty = (el) => {
+        if (el === document.body || el === document.documentElement) return false;
+        if (el.querySelector('video, canvas, embed, object, input, textarea, select, button')) return false;
+        for (const img of el.querySelectorAll('img, picture, svg')) {
+          const r = img.getBoundingClientRect();
+          if (r.width > 2 && r.height > 2) return false;
+        }
+        const text = (el.innerText || '').trim();
+        if (text && !text.split('\n').every((line) => !line.trim() || label.test(line))) return false;
+        // Frames of blocked ads are empty; a frame from the page's own site might not be.
+        for (const frame of el.querySelectorAll('iframe')) {
+          try {
+            const doc = frame.contentDocument;
+            if (doc && doc.body && (doc.body.innerText.trim() || doc.body.querySelector('img, video'))) return false;
+          } catch (e) { /* another site's frame: its ad request was answered empty */ }
+        }
+        return true;
+      };
+
+      const sweep = () => {
+        const candidates = new Set(document.querySelectorAll(marked));
+        for (const el of document.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
+        for (let el of candidates) {
+          if (hidden.has(el) || !el.isConnected || !isEmpty(el)) continue;
+          // Take a wrapper whose only content is this slot along with it, so its margins go too.
+          while (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length === 1 &&
+                 isEmpty(el.parentElement)) el = el.parentElement;
+          el.style.setProperty('display', 'none', 'important');
+          hidden.add(el);
+        }
+      };
+
+      let queued = false;
+      const schedule = () => {
+        if (queued) return;
+        queued = true;
+        setTimeout(() => { queued = false; sweep(); }, 300);
+      };
+      sweep();
+      new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+      // Ad slots often fill in late; check a few more times while the page settles.
+      [1000, 3000, 6000].forEach((t) => setTimeout(sweep, t));
+    })();
+    """#
+}
