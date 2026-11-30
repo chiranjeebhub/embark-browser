@@ -81,7 +81,7 @@ extension ContentBlocking {
     (() => {
       if (window.__embarkAdSlots) return;
       window.__embarkAdSlots = true;
-      const word = /(^|[\s_-])(ad|ads|adv|advert|advertisement|advertising|adslot|adunit|adbox|adwrap|adwrapper|adcontainer|ad-slot|ad-unit|ad-container|ad-wrapper|ad-feedback|dfp|gpt|banner-ad|sponsored-ad)(?=$|[\s_-])/i;
+      const word = /(^|[\s_-])(ad|ads|advertisement|adslot|adunit|adbox|adwrap|adwrapper|adcontainer|ad-slot|ad-unit|ad-container|ad-wrapper|ad-feedback|dfp|gpt|banner-ad|sponsored-ad)(?=$|[\s_-])/i;
       const marked = '[id^="google_ads_iframe"],[id^="div-gpt-ad"],ins.adsbygoogle,[data-google-query-id],[data-ad-slot],[data-ad-unit],[data-ad],[data-adunit],[aria-label="Advertisement" i],[aria-label="Ads" i]';
       const label = /^\s*(advertisement|advertisements|ad|ads|sponsored|anzeige|publicité|publicidad|feedback|ad feedback|scroll to continue( with content)?|story continues below( this ad)?)\s*$/i;
       const hidden = new WeakSet();
@@ -112,16 +112,33 @@ extension ContentBlocking {
         return true;
       };
 
+      // Only what takes up room on screen: skips scripts, anchors, inputs and empty lists.
+      const takesSpace = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+
+      const hide = (el) => {
+        el.style.setProperty('display', 'none', 'important');
+        hidden.add(el);
+      };
+
+      // A bare block next to a slot that only holds the slot's space open (Wired's spacer).
+      const isSpacer = (el) => el && !hidden.has(el) && el.children.length === 0 && !el.textContent.trim() &&
+        !/^(IMG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|BUTTON|HR|BR|SVG)$/i.test(el.tagName) && el.getBoundingClientRect().height > 20;
+
       const sweep = () => {
         const candidates = new Set(document.querySelectorAll(marked));
         for (const el of document.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
         for (let el of candidates) {
-          if (hidden.has(el) || !el.isConnected || !isEmpty(el)) continue;
+          if (hidden.has(el) || !el.isConnected || !takesSpace(el) || !isEmpty(el)) continue;
           // Take a wrapper whose only content is this slot along with it, so its margins go too.
           while (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length === 1 &&
                  isEmpty(el.parentElement)) el = el.parentElement;
-          el.style.setProperty('display', 'none', 'important');
-          hidden.add(el);
+          const before = el.previousElementSibling, after = el.nextElementSibling;
+          hide(el);
+          if (isSpacer(before)) hide(before);
+          if (isSpacer(after)) hide(after);
         }
       };
 
