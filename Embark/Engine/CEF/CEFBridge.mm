@@ -352,8 +352,17 @@ bool IsBlocked(const std::string &host, const std::string &pageHost) {
     if (!pageHost.empty()) {
         std::string pageSite = RegistrableDomain(pageHost);
         if (RegistrableDomain(host) == pageSite) return false;
+        // Exceptions are hosts ("cnn.com", "foo.github.io") covering their subdomains only, so
+        // one github.io site's exception doesn't reach another's.
         auto allowed = Snapshot(gAllowedSites);
-        if (allowed && allowed->count(pageSite)) return false;
+        if (allowed && !allowed->empty()) {
+            for (size_t start = 0; start < pageHost.size();) {
+                if (allowed->count(pageHost.substr(start))) return false;
+                size_t dot = pageHost.find('.', start);
+                if (dot == std::string::npos) break;
+                start = dot + 1;
+            }
+        }
     }
     // "a.b.tracker.com", then "b.tracker.com", then "tracker.com".
     for (size_t start = 0; start < host.size();) {

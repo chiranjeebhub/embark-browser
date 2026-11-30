@@ -36,13 +36,30 @@ enum ContentBlocking {
         return labels.suffix(keep).joined(separator: ".")
     }
 
+    /// What a per-site exception is saved as: the host without "www.". It covers that host
+    /// and its subdomains, never sibling sites ("foo.github.io" doesn't cover "bar.github.io").
+    static func exceptionKey(for host: String) -> String {
+        let host = host.lowercased()
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// Whether `host` falls under one of the exceptions.
+    static func isAllowed(_ host: String, in exceptions: Set<String>) -> Bool {
+        var rest = Substring(host.lowercased())
+        while !rest.isEmpty {
+            if exceptions.contains(String(rest)) { return true }
+            guard let dot = rest.firstIndex(of: ".") else { break }
+            rest = rest[rest.index(after: dot)...]
+        }
+        return false
+    }
+
     /// Whether a page on `pageHost` making a request to `host` has it blocked, given the list
     /// and the sites the user turned blocking off for. Mirrors CEFBridge's IsBlocked.
     static func blocks(_ host: String, from pageHost: String?, list: Set<String>, allowedSites: Set<String>) -> Bool {
         let host = host.lowercased()
         if let pageHost {
-            let pageSite = site(of: pageHost)
-            if site(of: host) == pageSite || allowedSites.contains(pageSite) { return false }
+            if site(of: host) == site(of: pageHost) || isAllowed(pageHost, in: allowedSites) { return false }
         }
         var rest = Substring(host)
         while !rest.isEmpty {

@@ -138,7 +138,7 @@ typedef NS_ENUM(NSInteger, EMBDownloadState) {
 + (NSInteger)setContentBlockList:(NSData *)list;
 /// Turns blocking on or off without dropping the list.
 + (void)setBlocksContent:(BOOL)block;
-/// Sites (registrable domains such as "example.com") whose pages load everything.
+/// Hosts such as "cnn.com" whose pages, and their subdomains' pages, load everything.
 + (void)setContentBlockingAllowedSites:(NSArray<NSString *> *)sites;
 @end
 

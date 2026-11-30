@@ -60,15 +60,19 @@ final class ContentBlocker {
         #endif
     }
 
-    func isAllowed(_ host: String) -> Bool { allowedSites.contains(ContentBlocking.site(of: host)) }
+    func isAllowed(_ host: String) -> Bool { ContentBlocking.isAllowed(host, in: allowedSites) }
 
     /// Whether pages on `host` get their empty ad slots hidden.
     func hidesAdSlots(on host: String) -> Bool { Self.isSupported && isEnabled && !isAllowed(host) }
 
     /// Turns blocking off (or back on) for a site, from page info.
     func setAllowed(_ allowed: Bool, host: String) {
-        let site = ContentBlocking.site(of: host)
-        if allowed { allowedSites.insert(site) } else { allowedSites.remove(site) }
+        if allowed {
+            allowedSites.insert(ContentBlocking.exceptionKey(for: host))
+        } else {
+            // Whichever saved exceptions cover this host.
+            allowedSites = allowedSites.filter { !ContentBlocking.isAllowed(host, in: [$0]) }
+        }
         UserDefaults.standard.set(allowedSites.sorted(), forKey: PreferenceKey.adBlockingAllowedSites)
         applyAllowedSites()
     }

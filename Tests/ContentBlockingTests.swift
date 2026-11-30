@@ -27,6 +27,15 @@ struct ContentBlockingTests {
         #expect(ContentBlocking.blocks("doubleclick.net", from: "www.wsj.com", list: list, allowedSites: ["nytimes.com"]))
     }
 
+    @Test func anExceptionCoversItsSubdomainsButNotSiblingSites() {
+        #expect(ContentBlocking.exceptionKey(for: "www.CNN.com") == "cnn.com")
+        #expect(ContentBlocking.isAllowed("edition.cnn.com", in: ["cnn.com"]))
+        #expect(ContentBlocking.isAllowed("foo.github.io", in: ["foo.github.io"]))
+        #expect(!ContentBlocking.isAllowed("bar.github.io", in: ["foo.github.io"]))
+        #expect(!ContentBlocking.isAllowed("notcnn.com", in: ["cnn.com"]))
+        #expect(ContentBlocking.blocks("doubleclick.net", from: "bar.github.io", list: list, allowedSites: ["foo.github.io"]))
+    }
+
     @Test func siteKeepsCountryCodeSuffixes() {
         #expect(ContentBlocking.site(of: "news.bbc.co.uk") == "bbc.co.uk")
         #expect(ContentBlocking.site(of: "www.Example.com") == "example.com")
