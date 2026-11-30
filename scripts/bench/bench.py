@@ -291,16 +291,21 @@ class DevTools:
         return result.get("result", {}).get("value")
 
     def navigate(self, url, timeout=60):
+        """Loads `url` and waits for its load event. A marker on the old page tells it apart
+        from the new one, so a "complete" from the page being left isn't mistaken for it."""
+        try:
+            self.evaluate("window.__benchPreviousPage = true")
+        except (RuntimeError, ConnectionError):
+            pass
         self.call("Page.navigate", url=url)
-        time.sleep(0.5)
         deadline = time.time() + timeout
         while time.time() < deadline:
+            time.sleep(0.25)
             try:
-                if self.evaluate("document.readyState") == "complete":
+                if self.evaluate("!window.__benchPreviousPage && document.readyState === 'complete'"):
                     return True
             except (RuntimeError, ConnectionError):
                 pass
-            time.sleep(0.25)
         return False
 
     def close(self):
@@ -356,6 +361,9 @@ def test_memory(browser, sites, settle):
 def test_pageload(browser, server, sites):
     browser.launch(debugging=True)
     page = visible_page(browser, server)
+    # Browsers keep only 250 resource entries by default; busy pages make more requests.
+    page.call("Page.enable")
+    page.call("Page.addScriptToEvaluateOnNewDocument", source="performance.setResourceTimingBufferSize(100000)")
     results = []
     for url in sites:
         row = {"url": url}
@@ -370,8 +378,9 @@ def test_pageload(browser, server, sites):
             })()""") if ok else None
             row[attempt] = stats
         results.append(row)
-        cold = row["cold"] or {}
-        print(f"  {browser.name} {url}: {cold.get('load') or 0:.0f} ms, {cold.get('requests')} requests", flush=True)
+        cold = row["cold"]
+        print(f"  {browser.name} {url}: " + (f"{cold['load']:.0f} ms, {cold['requests']} requests" if cold and cold.get("load")
+                                            else "did not finish loading in 60 s"), flush=True)
     page.close()
     browser.close()
     loads = [r["cold"]["load"] for r in results if r["cold"] and r["cold"]["load"]]
@@ -438,12 +447,31 @@ def summarize_tabs(log_path):
 # MARK: - Report
 
 
+def compare_page_loads(results):
+    """Page load numbers over only the sites every browser finished, so a site one browser
+    timed out on doesn't count against the other."""
+    rows = {name: {r["url"]: r["cold"] for r in data.get("pageload_sites", [])} for name, data in results.items()}
+    rows = {name: sites for name, sites in rows.items() if sites}
+    if not rows:
+        return
+    finished = set.intersection(*[{url for url, cold in sites.items() if cold and cold.get("load")}
+                                  for sites in rows.values()])
+    for name, sites in rows.items():
+        loads = [sites[url]["load"] for url in finished]
+        results[name]["pageload_ms_median"] = statistics.median(loads) if loads else None
+        results[name]["pageload_requests_total"] = sum(sites[url]["requests"] for url in finished) if finished else None
+        results[name]["pageload_compared_sites"] = len(finished)
+        results[name]["pageload_timeouts"] = sum(1 for cold in sites.values() if not (cold and cold.get("load")))
+
+
 ROWS = [
     ("Launch to first page (median, ms)", "launch_ms_median", "lower"),
     ("Memory, all processes (MB)", "memory_mb", "lower"),
     ("Processes", "memory_processes", "lower"),
     ("Page load (median, ms)", "pageload_ms_median", "lower"),
     ("Requests on test sites", "pageload_requests_total", "lower"),
+    ("Sites compared (all browsers loaded)", "pageload_compared_sites", "none"),
+    ("Sites that didn't load in 60 s", "pageload_timeouts", "none"),
     ("Speedometer 3.1", "speedometer", "higher"),
     ("JetStream 2.2", "jetstream", "higher"),
 ]
@@ -457,7 +485,7 @@ def report(results):
         if all(v is None for v in values):
             continue
         present = [v for v in values if v is not None]
-        best = (min if better == "lower" else max)(present)
+        best = None if better == "none" else (min if better == "lower" else max)(present)
         cells = []
         for v in values:
             text = "n/a" if v is None else (f"{v:.1f}" if isinstance(v, float) and v < 100 else f"{v:,.0f}")
@@ -518,6 +546,7 @@ def main():
     finally:
         server.stop()
 
+    compare_page_loads(results)
     table = report(results)
     print("\n" + table)
     os.makedirs(args.out, exist_ok=True)

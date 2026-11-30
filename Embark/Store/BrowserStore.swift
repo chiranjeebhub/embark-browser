@@ -50,7 +50,9 @@ final class BrowserStore {
         // EMBARK_DATA_DIR runs Embark with other spaces, history and Chromium profiles, e.g. a
         // fresh set for scripts/bench, leaving your own untouched.
         let override = ProcessInfo.processInfo.environment["EMBARK_DATA_DIR"].flatMap { $0.isEmpty ? nil : $0 }
-        let dir = override.map { URL(filePath: $0, directoryHint: .isDirectory) }
+        // Symlinks resolved, since Chromium wants profile folders inside its root folder by
+        // their real path (/var/folders is really /private/var/folders).
+        let dir = override.map { URL(filePath: $0, directoryHint: .isDirectory).resolvingSymlinksInPath() }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Embark", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
