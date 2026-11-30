@@ -365,12 +365,78 @@ bool IsBlocked(const std::string &host, const std::string &pageHost) {
     return false;
 }
 
-/// Cancels the request before it leaves.
+/// Answers a blocked request on the spot with an empty success, without touching the network.
+/// Failing it instead (RV_CANCEL) made some ad scripts retry in a tight loop: on cnn.com one
+/// blocked config file was requested 100,000 times in 15 seconds, at a full CPU core. An empty
+/// answer of the expected kind reads as "nothing to show" and they stop.
+class EmptyResponse : public CefResourceHandler {
+public:
+    explicit EmptyResponse(cef_resource_type_t type) {
+        switch (type) {
+        case RT_SCRIPT: mime_ = "text/javascript"; break;
+        case RT_STYLESHEET: mime_ = "text/css"; break;
+        case RT_SUB_FRAME: mime_ = "text/html"; break;
+        case RT_IMAGE: case RT_FAVICON:
+            // A transparent 1x1 GIF, so image error handlers don't fire either.
+            mime_ = "image/gif";
+            body_ = std::string("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00"
+                                "!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00"
+                                "\x02\x02\x44\x01\x00;", 43);
+            break;
+        case RT_XHR:
+            mime_ = "application/json";
+            body_ = "{}";
+            break;
+        default: mime_ = "text/plain"; break;
+        }
+    }
+
+    bool Open(CefRefPtr<CefRequest> request, bool &handleRequest, CefRefPtr<CefCallback>) override {
+        handleRequest = true;
+        origin_ = request->GetHeaderByName("Origin").ToString();
+        requestHeaders_ = request->GetHeaderByName("Access-Control-Request-Headers").ToString();
+        return true;
+    }
+
+    void GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t &length, CefString &) override {
+        response->SetStatus(200);
+        response->SetStatusText("OK");
+        response->SetMimeType(mime_);
+        // Cross-origin fetches and their preflights must pass CORS, or they fail and retry.
+        CefResponse::HeaderMap headers;
+        bool hasOrigin = !origin_.empty() && origin_ != "null";
+        headers.insert({"Access-Control-Allow-Origin", hasOrigin ? origin_ : "*"});
+        if (hasOrigin) headers.insert({"Access-Control-Allow-Credentials", "true"});
+        headers.insert({"Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS"});
+        if (!requestHeaders_.empty()) headers.insert({"Access-Control-Allow-Headers", requestHeaders_});
+        headers.insert({"Cache-Control", "no-store"});
+        response->SetHeaderMap(headers);
+        length = (int64_t)body_.size();
+    }
+
+    bool Read(void *dataOut, int bytesToRead, int &bytesRead, CefRefPtr<CefResourceReadCallback>) override {
+        size_t left = body_.size() - offset_;
+        if (left == 0) { bytesRead = 0; return false; }
+        size_t count = std::min(left, (size_t)bytesToRead);
+        memcpy(dataOut, body_.data() + offset_, count);
+        offset_ += count;
+        bytesRead = (int)count;
+        return true;
+    }
+
+    void Cancel() override {}
+
+private:
+    std::string mime_, body_, origin_, requestHeaders_;
+    size_t offset_ = 0;
+    IMPLEMENT_REFCOUNTING(EmptyResponse);
+};
+
 class BlockedRequest : public CefResourceRequestHandler {
 public:
-    cef_return_value_t OnBeforeResourceLoad(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest>,
-                                            CefRefPtr<CefCallback>) override {
-        return RV_CANCEL;
+    CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+                                                     CefRefPtr<CefRequest> request) override {
+        return new EmptyResponse(request->GetResourceType());
     }
 
 private:
@@ -508,7 +574,7 @@ public:
     CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
 
-    // IO thread, before every request. Ads and trackers get a handler that cancels them;
+    // IO thread, before every request. Ads and trackers get a handler that answers them empty;
     // everything else gets none, so Chromium handles it as usual at no extra cost.
     CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
                                                                    CefRefPtr<CefRequest> request, bool isNavigation,
@@ -516,13 +582,19 @@ public:
                                                                    bool &) override {
         if (isDownload) return nullptr;
         if (isNavigation && (!frame || frame->IsMain())) {
+            std::lock_guard<std::mutex> lock(blockedLock_);
+            blockedURLs_.clear();
             blocked_ = 0;
             return nullptr;
         }
         std::string pageHost = LowercaseHost(initiator);
         if (pageHost.empty() && frame) pageHost = LowercaseHost(frame->GetURL());
         if (!IsBlocked(LowercaseHost(request->GetURL()), pageHost)) return nullptr;
-        blocked_++;
+        {
+            // Counted once per address, so a script asking again doesn't inflate page info.
+            std::lock_guard<std::mutex> lock(blockedLock_);
+            if (blockedURLs_.insert(request->GetURL().ToString()).second) blocked_++;
+        }
         static CefRefPtr<BlockedRequest> blocker = new BlockedRequest();
         return blocker;
     }
@@ -751,6 +823,8 @@ public:
 private:
     __weak EMBCEFBrowser *owner_;
     std::atomic<int> blocked_{0};
+    std::mutex blockedLock_;
+    std::unordered_set<std::string> blockedURLs_;
     IMPLEMENT_REFCOUNTING(EmbarkClient);
 };
 
