@@ -162,6 +162,12 @@ private:
     // "Chromium Safe Storage" with a real Chromium install.
     CefString(&settings.keychain_service_name) = "Embark Safe Storage";
     CefString(&settings.keychain_account_name) = "Embark";
+    // scripts/bench drives pages over the DevTools protocol, the same way it drives Chrome.
+    // Only when launched with this variable set, and only on this Mac (127.0.0.1).
+    if (const char *port = getenv("EMBARK_REMOTE_DEBUGGING_PORT")) {
+        int value = atoi(port);
+        if (value >= 1024 && value <= 65535) settings.remote_debugging_port = value;
+    }
 
     if (!CefInitialize(args, settings, new EmbarkApp(), nullptr)) return NO;
 

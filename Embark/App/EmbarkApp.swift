@@ -96,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppUpdater.shared.start()
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Perf.reach(.appReady)
+    }
+
     /// Another Embark from the same bundle, e.g. launched from a second copy of the app.
     private static func otherRunningInstance() -> NSRunningApplication? {
         guard let bundleID = Bundle.main.bundleIdentifier else { return nil }

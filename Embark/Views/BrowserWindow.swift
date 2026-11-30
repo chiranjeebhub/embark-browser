@@ -96,6 +96,7 @@ struct BrowserWindow: View {
         .animation(.snappy(duration: 0.2), value: store.isCommandBarOpen)
         .task { await sleepIdleTabs() }
         .onAppear(perform: installSidebarShortcut)
+        .onAppear { Perf.reach(.windowShown) }
         .onDisappear { sidebarShortcut.map(NSEvent.removeMonitor); sidebarShortcut = nil }
     }
 
@@ -384,7 +385,7 @@ private struct PageContainer: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         context.coordinator.onClick = onClick
         let page = pool.page(for: tab, profile: profile)
-        guard page.view.superview !== container else { return }
+        guard page.view.superview !== container else { Perf.tabShown(tab.id); return }
         // A page can only be in one window. If another window shows it too, it stays there
         // until this window comes to the front.
         let isFrontWindow = pool.activeStoreID == ObjectIdentifier(store)
@@ -393,6 +394,7 @@ private struct PageContainer: NSViewRepresentable {
         page.view.frame = container.bounds
         page.view.autoresizingMask = [.width, .height]
         container.addSubview(page.view)
+        Perf.tabShown(tab.id)
     }
 }
 
