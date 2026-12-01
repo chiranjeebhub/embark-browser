@@ -562,7 +562,10 @@ final class PagePool: BrowserPageDelegate {
         loadingProgress[id] = isLoading ? max(progress, loadingProgress[id] ?? 0) : nil
         // Toolbar buttons only care about starting and stopping, not each progress step.
         if wasLoading != isLoading { revision += 1 }
-        if wasLoading, !isLoading { tools.pageFinishedLoading(id) }
+        if wasLoading, !isLoading {
+            tools.pageFinishedLoading(id)
+            Perf.reach(.firstPageLoaded)
+        }
     }
 
     func page(_ page: BrowserPage, didChangeFavicon png: Data?) {

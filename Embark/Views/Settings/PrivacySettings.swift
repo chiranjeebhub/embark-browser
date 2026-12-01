@@ -5,6 +5,7 @@ struct PrivacySettings: View {
     @Environment(PagePool.self) private var pool
     @AppStorage(PreferenceKey.blocksThirdPartyCookies) private var blocksThirdPartyCookies = false
     @AppStorage(PreferenceKey.signsOutAtLaunch) private var signsOutAtLaunch = false
+    @AppStorage(PreferenceKey.blocksAdsAndTrackers) private var blocksAdsAndTrackers = true
     /// nil shows every profile.
     @State private var profileFilter: Profile.ID?
     @State private var exceptions: [ProfileException] = []
@@ -15,9 +16,26 @@ struct PrivacySettings: View {
         var id: String { "\(profile.id) \(exception.id)" }
     }
 
+    private var blockerDetail: String {
+        let blocker = ContentBlocker.shared
+        var text = "Pages load faster and sites can't follow you around. Also blocks known scam and malware sites. Turn it off for one site in page info."
+        if blocker.domainCount > 0 {
+            text += " List of \(blocker.domainCount.formatted()) domains"
+            if let date = blocker.listDate { text += ", updated \(date.formatted(.relative(presentation: .named)))" }
+            text += "."
+        }
+        return text
+    }
+
     var body: some View {
         SettingsPage(pane: .privacy) {
             SettingsSection("Tracking and sign-ins") {
+                if ContentBlocker.isSupported {
+                    SettingToggle("Block ads and trackers",
+                                  detail: blockerDetail,
+                                  isOn: $blocksAdsAndTrackers)
+                        .onChange(of: blocksAdsAndTrackers) { ContentBlocker.shared.apply(enabled: blocksAdsAndTrackers) }
+                }
                 if pool.supportsSiteSettings {
                     SettingToggle("Block third-party cookies",
                                   detail: "Stops most cross-site tracking. A few sign-in buttons may stop working.",

@@ -12,6 +12,7 @@ struct EmbarkApp: App {
             PreferenceKey.showsAddressPill: true,
             PreferenceKey.peeksAtEdge: true,
             PreferenceKey.opensLinksInLittleWindow: true,
+            PreferenceKey.blocksAdsAndTrackers: true,
         ])
     }
 
@@ -27,6 +28,9 @@ struct EmbarkApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unifiedCompact)
+        // Also when Embark is opened by clicking a link while it's closed: SwiftUI skips the
+        // first window when the launch comes with a URL to open.
+        .defaultLaunchBehavior(.presented)
         .commands {
             BrowserCommands(fallbackStore: store, pool: pool)
             UpdateCommands()
@@ -92,8 +96,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("Embark: Chromium failed to start")
         }
         EMBCEFRuntime.setBlocksThirdPartyCookies(UserDefaults.standard.bool(forKey: PreferenceKey.blocksThirdPartyCookies))
+        ContentBlocker.shared.start()
         #endif
         AppUpdater.shared.start()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Perf.reach(.appReady)
+        // A link that launched Embark waits for a browser window. If SwiftUI didn't open one,
+        // open it the way File ▸ New Window does, so the link isn't left waiting forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.store == nil else { return }
+                Self.performMenuItem(titled: "New Window", in: NSApp.mainMenu)
+            }
+        }
+    }
+
+    @discardableResult
+    private static func performMenuItem(titled title: String, in menu: NSMenu?) -> Bool {
+        guard let menu else { return false }
+        for (index, item) in menu.items.enumerated() {
+            if item.title == title, item.isEnabled {
+                menu.performActionForItem(at: index)
+                return true
+            }
+            if performMenuItem(titled: title, in: item.submenu) { return true }
+        }
+        return false
     }
 
     /// Another Embark from the same bundle, e.g. launched from a second copy of the app.

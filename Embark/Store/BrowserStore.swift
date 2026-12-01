@@ -47,7 +47,13 @@ final class BrowserStore {
     static let recentlyClosedLimit = 100
 
     static let supportDirectory: URL = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // EMBARK_DATA_DIR runs Embark with other spaces, history and Chromium profiles, e.g. a
+        // fresh set for scripts/bench, leaving your own untouched.
+        let override = ProcessInfo.processInfo.environment["EMBARK_DATA_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        // Symlinks resolved, since Chromium wants profile folders inside its root folder by
+        // their real path (/var/folders is really /private/var/folders).
+        let dir = override.map { URL(filePath: $0, directoryHint: .isDirectory).resolvingSymlinksInPath() }
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Embark", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -122,6 +128,7 @@ final class BrowserStore {
 
     func selectTab(_ id: BrowserTab.ID) {
         if let favorite = selectedSpace?.favorite(withPage: id) { selectFavorite(favorite.id); return }
+        if selectedSpace?.selectedTabID != id { Perf.tabSwitchBegan(to: id) }
         mutateSelectedSpace { space in
             space.selectedTabID = id
             if let i = space.tabs.firstIndex(where: { $0.id == id }) {
@@ -214,7 +221,9 @@ final class BrowserStore {
 
     /// Shows the favorite's own page (made on first use). The tab list is left alone.
     func selectFavorite(_ id: Favorite.ID) {
+        let before = selectedSpace?.selectedTabID
         mutateSelectedSpace { $0.selectFavorite(id) }
+        if let after = selectedSpace?.selectedTabID, after != before { Perf.tabSwitchBegan(to: after) }
     }
 
     // MARK: Folders

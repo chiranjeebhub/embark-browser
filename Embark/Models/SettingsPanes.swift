@@ -95,6 +95,7 @@ enum SettingsSearch {
         Item(pane: .profiles, title: "Extensions", keywords: "chrome web store add-ons plugins"),
         Item(pane: .profiles, title: "Browsing data", keywords: "clear cache cookies history storage"),
         Item(pane: .passwords, title: "Saved passwords", keywords: "logins keychain autofill import export csv"),
+        Item(pane: .privacy, title: "Block ads and trackers", keywords: "adblock ad blocker ads tracking trackers privacy malware"),
         Item(pane: .privacy, title: "Block third-party cookies", keywords: "tracking trackers privacy"),
         Item(pane: .privacy, title: "Start every session signed out", keywords: "clear cookies launch sign out"),
         Item(pane: .privacy, title: "Site permissions", keywords: "camera microphone notifications location sound allow block"),

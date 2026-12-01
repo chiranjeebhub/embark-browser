@@ -57,6 +57,8 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
     private let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
     weak var delegate: BrowserPageDelegate?
+    /// `allowsBackForwardNavigationGestures`.
+    var hasNativeSwipeNavigation: Bool { true }
 
     init(url: URL, store: WKWebsiteDataStore) {
         let config = WKWebViewConfiguration()

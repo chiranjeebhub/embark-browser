@@ -1,0 +1,11 @@
+# Sites with many ads and trackers, for the pageload test. Blocking shows up here.
+https://www.cnn.com/
+https://www.dailymail.co.uk/home/index.html
+https://www.forbes.com/
+https://www.theguardian.com/international
+https://www.huffpost.com/
+https://www.ndtv.com/
+https://timesofindia.indiatimes.com/
+https://www.businessinsider.com/
+https://www.wired.com/
+https://www.weather.com/
