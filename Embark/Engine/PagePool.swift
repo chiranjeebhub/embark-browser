@@ -293,8 +293,8 @@ final class PagePool: BrowserPageDelegate {
         let cutoff = Date.now.addingTimeInterval(-idle)
         let keep = visible.union(playingTabs)
         for tab in spaces.flatMap(\.tabs) where tab.lastActive < cutoff && !keep.contains(tab.id) {
-            // On screen in another window.
-            if pages[tab.id]?.view.window != nil { continue }
+            // On screen in another window (not one that's minimized or hidden).
+            if let window = pages[tab.id]?.view.window, window.isVisible, !window.isMiniaturized { continue }
             close(tab.id)
         }
     }
