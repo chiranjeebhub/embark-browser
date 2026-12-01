@@ -115,5 +115,5 @@ Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 MIT. See [LICENSE](LICENSE).
 
-Space icons are from [Phosphor Icons](https://phosphoricons.com) (MIT, see
-[Embark/Resources/PhosphorIcons-LICENSE.txt](Embark/Resources/PhosphorIcons-LICENSE.txt)).
+Space icons are from [Lucide](https://lucide.dev) (ISC, see
+[Embark/Resources/LucideIcons-LICENSE.txt](Embark/Resources/LucideIcons-LICENSE.txt)).

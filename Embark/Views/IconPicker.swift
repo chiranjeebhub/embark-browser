@@ -21,8 +21,8 @@ struct SpaceIconView: View {
     }
 }
 
-/// An icon from Embark's set, sized like a symbol at `size` points and drawn in the foreground
-/// style: duotone, its fill a soft tint of the line color.
+/// An icon from Embark's set (Lucide line icons), sized like a symbol at `size` points and drawn
+/// in the foreground style.
 struct PackIcon: View {
     let name: String
     var size: CGFloat = 15
@@ -34,7 +34,7 @@ struct PackIcon: View {
             .interpolation(.high)
             .scaledToFit()
             // The artwork leaves a margin around the glyph; this matches a symbol's visual size.
-            .frame(width: size * 1.3, height: size * 1.3)
+            .frame(width: size * 1.2, height: size * 1.2)
             .accessibilityHidden(true)
     }
 }

@@ -91,7 +91,7 @@ struct ThemeTests {
     @Test func iconKinds() {
         #expect(SpaceIcon.kind(of: nil) == .initial)
         #expect(SpaceIcon.kind(of: SpaceIcon.pack("briefcase")) == .pack("briefcase"))
-        #expect(SpaceIcon.kind(of: "ph:no-such-icon") == .initial)
+        #expect(SpaceIcon.kind(of: "icon:no-such-icon") == .initial)
         // Symbols saved before Embark had its own icons show as the matching icon.
         #expect(SpaceIcon.kind(of: "briefcase.fill") == .pack("briefcase"))
         #expect(SpaceIcon.kind(of: "star.circle") == .symbol("star.circle"))

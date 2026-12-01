@@ -59,7 +59,7 @@ final class BrowserLibrary {
         persists = false
         let profile = Profile(name: "Private", tint: .graphite, isPrivate: true)
         let theme = SpaceTheme(colors: [SpaceTint.graphite.themeColor], intensity: 0.12, appearance: .dark)
-        let space = Space(name: "Private", theme: theme, icon: SpaceIcon.pack("detective"), profileID: profile.id)
+        let space = Space(name: "Private", theme: theme, icon: SpaceIcon.pack("venetian-mask"), profileID: profile.id)
         profiles = [profile]
         spaces = [space]
         lastSelectedSpaceID = space.id
