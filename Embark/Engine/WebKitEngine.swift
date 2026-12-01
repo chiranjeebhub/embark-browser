@@ -111,7 +111,8 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
         webView.removeFromSuperview()
     }
 
-    private static let loginScript = LoginScript.source(for: .webKit)
+    /// Sign-ins for saved passwords, and address and card forms for autofill.
+    private static let loginScript = LoginScript.source(for: .webKit) + "\n" + AutofillScript.source(for: .webKit)
 
     fileprivate func receivedLoginMessage(_ message: String) {
         delegate?.page(self, didPostLoginMessage: message)
