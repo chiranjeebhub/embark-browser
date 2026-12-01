@@ -65,12 +65,25 @@ struct History: Codable {
     /// Entries whose title or address contain every word of `query`, best first: title and
     /// host matches, then how often and how recently the page was visited.
     func search(_ query: String, profileID: Profile.ID? = nil, limit: Int = 50, now: Date = .now) -> [HistoryEntry] {
+        Self.rank(matches(query, profileID: profileID), for: query, limit: limit, now: now)
+    }
+
+    /// Every entry whose title or address contains every word of `query`, newest first.
+    /// `candidates` narrows the search to an earlier result, since whatever matches "githu"
+    /// also matched "gith": typing then only looks through what's left.
+    func matches(_ query: String, profileID: Profile.ID? = nil, among candidates: [HistoryEntry]? = nil) -> [HistoryEntry] {
         let words = query.lowercased().split(separator: " ").map(String.init)
-        let matches = entries.filter { entry in
+        return (candidates ?? entries).filter { entry in
             guard profileID.map({ entry.profileID == $0 }) ?? true else { return false }
+            guard !words.isEmpty else { return true }
             let haystack = (entry.title + " " + entry.url.absoluteString).lowercased()
             return words.allSatisfy { haystack.contains($0) }
         }
+    }
+
+    /// Orders `matches` for `query`, best first, and keeps the first `limit`.
+    static func rank(_ matches: [HistoryEntry], for query: String, limit: Int, now: Date = .now) -> [HistoryEntry] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return Array(matches.prefix(limit)) }
         func score(_ entry: HistoryEntry) -> Double {
             let host = (entry.url.host() ?? "").lowercased()

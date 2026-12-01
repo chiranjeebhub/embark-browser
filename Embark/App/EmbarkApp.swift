@@ -103,14 +103,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Perf.reach(.appReady)
-        // A link that launched Embark waits for a browser window. If SwiftUI didn't open one,
-        // open it the way File ▸ New Window does, so the link isn't left waiting forever.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        // A link that launched Embark waits for a browser window, and SwiftUI opens none when
+        // the launch comes with a link. Open it right away the way File ▸ New Window does,
+        // rather than after the half-second check below (which made link launches ~0.5 s slower).
+        DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.store == nil else { return }
+                guard let self, self.store == nil, !self.pendingURLs.isEmpty, !Self.hasBrowserWindow else { return }
                 Self.performMenuItem(titled: "New Window", in: NSApp.mainMenu)
             }
         }
+        // Any other launch that ends up without a window gets one too, so the link isn't left
+        // waiting forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.store == nil, !Self.hasBrowserWindow else { return }
+                Self.performMenuItem(titled: "New Window", in: NSApp.mainMenu)
+            }
+        }
+    }
+
+    /// A browser window SwiftUI has opened, even if it hasn't appeared yet.
+    private static var hasBrowserWindow: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("browser") == true }
     }
 
     @discardableResult
