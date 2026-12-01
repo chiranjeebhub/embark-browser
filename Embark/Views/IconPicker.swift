@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// A space's icon: its symbol, its emoji or letters, or the first letter of its name.
+/// A space's icon: one of Embark's icons, its emoji or letters, or the first letter of its name.
 struct SpaceIconView: View {
     let icon: String?
     let name: String
@@ -9,6 +9,8 @@ struct SpaceIconView: View {
 
     var body: some View {
         switch SpaceIcon.kind(of: icon) {
+        case .pack(let name):
+            PackIcon(name: name, size: size)
         case .symbol(let symbol):
             Image(systemName: symbol).font(.system(size: size))
         case .text(let text):
@@ -16,6 +18,24 @@ struct SpaceIconView: View {
         case .initial:
             Text(name.prefix(1).uppercased()).font(.system(size: size, weight: .bold))
         }
+    }
+}
+
+/// An icon from Embark's set, sized like a symbol at `size` points and drawn in the foreground
+/// style: duotone, its fill a soft tint of the line color.
+struct PackIcon: View {
+    let name: String
+    var size: CGFloat = 15
+
+    var body: some View {
+        Image("SpaceIcons/\(name)")
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            // The artwork leaves a margin around the glyph; this matches a symbol's visual size.
+            .frame(width: size * 1.3, height: size * 1.3)
+            .accessibilityHidden(true)
     }
 }
 
@@ -43,22 +63,21 @@ struct ProfileBadge: View {
     }
 }
 
-/// Picks a space's icon: a symbol (searchable, with ones suggested by the name), an emoji, or
-/// one or two letters. Changes apply as they're picked.
+/// Picks a space's icon: one of Embark's icons (searchable, by section, with ones suggested by
+/// the name), an emoji, or one or two letters. Changes apply as they're picked.
 struct IconPicker: View {
     @Binding var icon: String?
     let name: String
     let accent: Color
-    @State private var tab = Tab.symbols
+    @State private var tab = Tab.icons
     @State private var search = ""
     @State private var typedEmoji = ""
     @State private var letters = ""
 
     enum Tab: String, CaseIterable {
-        case symbols = "Symbols", emoji = "Emoji", letters = "Letters"
+        case icons = "Icons", emoji = "Emoji", letters = "Letters"
     }
 
-    private static let available = SpaceIcon.choices.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
     private let columns = Array(repeating: GridItem(.fixed(Self.cellSize), spacing: 4), count: 8)
     static let cellSize: CGFloat = 32
 
@@ -71,7 +90,7 @@ struct IconPicker: View {
             .labelsHidden()
 
             switch tab {
-            case .symbols: symbols
+            case .icons: icons
             case .emoji: emoji
             case .letters: lettersField
             }
@@ -100,20 +119,20 @@ struct IconPicker: View {
         .presentationBackground(.thickMaterial)
         .onAppear {
             switch SpaceIcon.kind(of: icon) {
-            case .symbol: tab = .symbols
+            case .pack, .symbol: tab = .icons
             case .text(let text):
                 let isEmoji = text.unicodeScalars.contains { $0.value > 0x7F && $0.properties.isEmoji }
                 tab = isEmoji ? .emoji : .letters
                 if !isEmoji { letters = text }
-            case .initial: tab = .symbols
+            case .initial: tab = .icons
             }
         }
     }
 
-    @ViewBuilder private var symbols: some View {
+    @ViewBuilder private var icons: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search symbols", text: $search).textFieldStyle(.plain)
+            TextField("Search icons", text: $search).textFieldStyle(.plain)
         }
         .font(.system(size: 13))
         .padding(.horizontal, 9)
@@ -121,38 +140,41 @@ struct IconPicker: View {
         .background(.primary.opacity(0.06), in: .rect(cornerRadius: 9, style: .continuous))
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                let suggested = SpaceIcon.suggestions(for: name).filter(Self.available.contains)
-                if search.isEmpty, !suggested.isEmpty {
-                    section("Suggested for “\(name)”")
-                    grid(suggested)
-                    section("All")
+            LazyVStack(alignment: .leading, spacing: 10) {
+                let query = search.trimmingCharacters(in: .whitespaces).lowercased()
+                if query.isEmpty {
+                    let suggested = SpaceIcon.suggestions(for: name).compactMap { value -> String? in
+                        guard case .pack(let icon) = SpaceIcon.kind(of: value) else { return nil }
+                        return icon
+                    }
+                    if !suggested.isEmpty {
+                        section("Suggested for “\(name)”")
+                        grid(suggested)
+                    }
+                    ForEach(SpaceIconPack.sections, id: \.title) { section in
+                        self.section(section.title)
+                        grid(section.icons.map(\.name))
+                    }
+                } else {
+                    let words = query.split(separator: " ")
+                    let matches = SpaceIconPack.all.filter { icon in words.allSatisfy { icon.keywords.contains($0) } }
+                    if matches.isEmpty {
+                        Text("No icons match “\(search)”").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    grid(matches.map(\.name))
                 }
-                let matches = filtered
-                if matches.isEmpty {
-                    Text("No symbols match “\(search)”").font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                grid(matches)
             }
         }
-        .frame(height: 230)
+        .frame(height: 260)
     }
 
-    private var filtered: [String] {
-        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return Self.available }
-        return Self.available.filter { $0.replacingOccurrences(of: ".", with: " ").contains(query) }
-    }
-
-    private func grid(_ symbols: [String]) -> some View {
+    private func grid(_ names: [String]) -> some View {
         LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(symbols, id: \.self) { symbol in
-                cell(selected: icon == symbol) { icon = symbol } label: {
-                    Image(systemName: symbol)
-                        .font(.system(size: 15, weight: .medium))
-                        .symbolRenderingMode(.hierarchical)
+            ForEach(names, id: \.self) { name in
+                cell(selected: SpaceIcon.kind(of: icon) == .pack(name)) { icon = SpaceIcon.pack(name) } label: {
+                    PackIcon(name: name, size: 15)
                 }
-                    .help(symbol)
+                .help(name.replacingOccurrences(of: "-", with: " ").capitalized)
             }
         }
     }

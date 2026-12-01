@@ -90,23 +90,31 @@ struct ThemeTests {
 
     @Test func iconKinds() {
         #expect(SpaceIcon.kind(of: nil) == .initial)
-        #expect(SpaceIcon.kind(of: "briefcase.fill") == .symbol("briefcase.fill"))
+        #expect(SpaceIcon.kind(of: SpaceIcon.pack("briefcase")) == .pack("briefcase"))
+        #expect(SpaceIcon.kind(of: "ph:no-such-icon") == .initial)
+        // Symbols saved before Embark had its own icons show as the matching icon.
+        #expect(SpaceIcon.kind(of: "briefcase.fill") == .pack("briefcase"))
+        #expect(SpaceIcon.kind(of: "star.circle") == .symbol("star.circle"))
         #expect(SpaceIcon.kind(of: SpaceIcon.text("🚀")) == .text("🚀"))
         #expect(SpaceIcon.text("  ") == nil)
         #expect(SpaceIcon.kind(of: SpaceIcon.text("ABC")) == .text("AB"))
         #expect(SpaceIcon.kind(of: "text:") == .initial)
     }
 
+    @Test func everyLegacySymbolMapsToAnIcon() {
+        for name in SpaceIcon.legacySymbols.values { #expect(SpaceIconPack.names.contains(name)) }
+    }
+
     @Test func iconSuggestionsFromTheName() {
-        #expect(SpaceIcon.suggestions(for: "Work").first == "briefcase.fill")
-        #expect(SpaceIcon.suggestions(for: "Study group").first == "graduationcap.fill")
-        #expect(SpaceIcon.suggestions(for: "Side Project").first == "chevron.left.forwardslash.chevron.right")
+        #expect(SpaceIcon.suggestions(for: "Work").first == SpaceIcon.pack("briefcase"))
+        #expect(SpaceIcon.suggestions(for: "Study group").first == SpaceIcon.pack("graduation-cap"))
+        #expect(SpaceIcon.suggestions(for: "Side Project").first == SpaceIcon.pack("code"))
         // Short keywords only match whole words.
-        #expect(!SpaceIcon.suggestions(for: "Meetings").contains("house.fill"))
+        #expect(!SpaceIcon.suggestions(for: "Meetings").contains(SpaceIcon.pack("house")))
         #expect(SpaceIcon.suggestions(for: "Zzz").isEmpty)
-        // Every suggestion is offered in the picker too.
-        for name in ["Work", "Home", "Study", "Shopping", "Travel", "Music", "Gym", "Recipes", "Research"] {
-            for symbol in SpaceIcon.suggestions(for: name) { #expect(SpaceIcon.choices.contains(symbol)) }
+        // Every suggestion is an icon Embark has.
+        for name in ["Work", "Home", "Study", "Shopping", "Travel", "Music", "Gym", "Recipes", "Research", "Private"] {
+            for icon in SpaceIcon.suggestions(for: name) { #expect(SpaceIcon.kind(of: icon) != .initial) }
         }
     }
 }
