@@ -207,13 +207,16 @@ struct AutofillFieldInfo: Decodable, Equatable {
     var type = ""
     var tag = "input"
     var maxLength = 0
+    /// The part of the page the field is in: its autocomplete section ("shipping", "billing",
+    /// "section-…") and its form. A checkout's shipping and billing addresses are filled apart.
+    var group = ""
 
     enum CodingKeys: String, CodingKey {
-        case id, autocomplete = "ac", name, elementID = "el", label, placeholder = "ph", type, tag, maxLength = "max"
+        case id, autocomplete = "ac", name, elementID = "el", label, placeholder = "ph", type, tag, maxLength = "max", group = "g"
     }
 
     init(id: String, autocomplete: String = "", name: String = "", elementID: String = "", label: String = "",
-         placeholder: String = "", type: String = "text", tag: String = "input", maxLength: Int = 0) {
+         placeholder: String = "", type: String = "text", tag: String = "input", maxLength: Int = 0, group: String = "") {
         self.id = id
         self.autocomplete = autocomplete
         self.name = name
@@ -223,6 +226,7 @@ struct AutofillFieldInfo: Decodable, Equatable {
         self.type = type
         self.tag = tag
         self.maxLength = maxLength
+        self.group = group
     }
 
     init(from decoder: Decoder) throws {
@@ -236,6 +240,7 @@ struct AutofillFieldInfo: Decodable, Equatable {
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         tag = try c.decodeIfPresent(String.self, forKey: .tag) ?? "input"
         maxLength = try c.decodeIfPresent(Int.self, forKey: .maxLength) ?? 0
+        group = try c.decodeIfPresent(String.self, forKey: .group) ?? ""
     }
 }
 
@@ -353,11 +358,20 @@ struct AutofillForm: Equatable {
 
     /// Values to fill from an address, by field tag. Each field gets the ways to write its
     /// value, best first: an input takes the first, a menu takes the first option that matches.
-    func values(for address: AutofillAddress) -> [String: [String]] {
+    /// The fields of one part of the page: the part of `focused` when it's a field of the kind
+    /// being filled, otherwise the first such part on the page.
+    func fields(in kind: (AutofillField) -> Bool, focused: String?) -> [(id: String, field: AutofillField)] {
+        let matching = fields.filter { kind($0.value) }
+        let group = focused.flatMap { matching[$0] != nil ? info[$0]?.group : nil }
+            ?? matching.keys.min { (Int($0) ?? .max) < (Int($1) ?? .max) }.flatMap { info[$0]?.group }
+        return matching.filter { info[$0.key]?.group == group }.map { ($0.key, $0.value) }
+    }
+
+    func values(for address: AutofillAddress, focused: String? = nil) -> [String: [String]] {
         let lines = address.streetLines
         let nameParts = address.name.split(separator: " ").map(String.init)
         var result: [String: [String]] = [:]
-        for (id, field) in fields {
+        for (id, field) in fields(in: { !$0.isCard }, focused: focused) {
             let value: [String] = switch field {
             case .fullName: [address.name]
             case .givenName: [nameParts.count > 1 ? nameParts.dropLast().joined(separator: " ") : address.name]
@@ -380,9 +394,9 @@ struct AutofillForm: Equatable {
     }
 
     /// Values to fill from a card and its number. The security code is left for the person.
-    func values(for card: AutofillCard, number: String) -> [String: [String]] {
+    func values(for card: AutofillCard, number: String, focused: String? = nil) -> [String: [String]] {
         var result: [String: [String]] = [:]
-        for (id, field) in fields {
+        for (id, field) in fields(in: \.isCard, focused: focused) {
             let info = info[id]
             var value: [String] = []
             switch field {
@@ -527,6 +541,8 @@ enum AutofillMessage: Equatable {
     case fields([AutofillFieldInfo])
     /// A form was sent with these contents, by field tag.
     case submitted([String: String])
+    /// The person clicked or tabbed into this field.
+    case focused(String)
 
     static func parse(_ json: String) -> AutofillMessage? {
         guard let data = json.data(using: .utf8),
@@ -536,6 +552,8 @@ enum AutofillMessage: Equatable {
         case "af-fields":
             struct Fields: Decodable { var fields: [AutofillFieldInfo] }
             return (try? JSONDecoder().decode(Fields.self, from: data)).map { .fields($0.fields) }
+        case "af-focus":
+            return (object["id"] as? String).map { .focused($0) }
         case "af-submit":
             guard let values = object["values"] as? [String: String] else { return nil }
             return .submitted(values)
@@ -572,7 +590,12 @@ enum AutofillScript {
             }
             return clean(t);
           };
-          let next = 0, last = null, timer = 0, sent = '';
+          const groupOf = (el) => {
+            const section = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/)
+              .filter((t) => t.startsWith('section-') || t === 'shipping' || t === 'billing').join(' ');
+            return section + '|' + (el.form ? [...document.forms].indexOf(el.form) : -1);
+          };
+          let next = 0, last = null, timer = 0, sent = '', focused = '';
           const scan = () => {
             timer = 0;
             const list = [];
@@ -583,7 +606,7 @@ enum AutofillScript {
               if (!el.dataset.embarkAf) el.dataset.embarkAf = String(++next);
               list.push({ id: el.dataset.embarkAf, ac: el.getAttribute('autocomplete') || '', name: el.name || '',
                           el: el.id || '', label: labelOf(el), ph: el.placeholder || '', type,
-                          tag: el.tagName.toLowerCase(), max: el.maxLength > 0 ? el.maxLength : 0 });
+                          tag: el.tagName.toLowerCase(), max: el.maxLength > 0 ? el.maxLength : 0, g: groupOf(el) });
             }
             const key = list.map((f) => f.id).join(',');
             if (key === last) return;
@@ -602,6 +625,10 @@ enum AutofillScript {
             sent = key;
             send({ kind: 'af-submit', values });
           };
+          document.addEventListener('focusin', (e) => {
+            const id = e.target && e.target.dataset && e.target.dataset.embarkAf;
+            if (id && id !== focused) { focused = id; send({ kind: 'af-focus', id }); }
+          }, true);
           document.addEventListener('submit', capture, true);
           document.addEventListener('click', (e) => {
             if (e.target.closest && e.target.closest('button, input[type=submit], [role=button]')) capture();

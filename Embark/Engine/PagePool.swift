@@ -41,6 +41,8 @@ final class PagePool: BrowserPageDelegate {
     private(set) var autofillForms: [BrowserTab.ID: AutofillForm] = [:]
     /// The fields each tab's page shows, recognized or not, so a sent form can be read back.
     @ObservationIgnored private var autofillFields: [BrowserTab.ID: AutofillForm] = [:]
+    /// The form field each tab's page has focused last, so a fill goes to that part of the page.
+    @ObservationIgnored private var autofillFocus: [BrowserTab.ID: String] = [:]
     /// "Save address?" or "Save card?" waiting on each tab.
     private(set) var pendingAutofill: [BrowserTab.ID: PendingAutofill] = [:]
     /// What a sent form held, offered to save once the page moves on.
@@ -276,6 +278,7 @@ final class PagePool: BrowserPageDelegate {
         loginCandidates[id] = nil
         autofillForms[id] = nil
         autofillFields[id] = nil
+        autofillFocus[id] = nil
         pendingAutofill[id] = nil
         autofillCandidates[id] = nil
         recordedURLs[id] = nil
@@ -539,6 +542,8 @@ final class PagePool: BrowserPageDelegate {
             if autofillForms[id] != shown { autofillForms[id] = shown }
             // A one-page checkout swaps its form out once it's sent.
             if let candidate = autofillCandidates[id], form.isEmpty || candidate.url != liveURLs[id] { offerToSaveAutofill(id) }
+        case .focused(let field):
+            autofillFocus[id] = field
         case .submitted(let values):
             guard let form = autofillFields[id], let profileID = pageProfiles[id],
                   let url = liveURLs[id] ?? store?.selectedTab?.url else { return }
@@ -604,18 +609,21 @@ final class PagePool: BrowserPageDelegate {
 
     func fill(_ address: AutofillAddress, in id: BrowserTab.ID) {
         guard let page = pages[id], pageProfiles[id] == address.profileID, let form = autofillForms[id] else { return }
-        let values = form.values(for: address)
+        let values = form.values(for: address, focused: autofillFocus[id])
         guard !values.isEmpty else { return }
         page.evaluate(AutofillScript.fillCall(values)) { _ in }
     }
 
     /// Fills the card after Touch ID or the Mac's password, as Safari and Chrome ask for.
+    /// The page must still be the secure page it was when the card was picked: the tab can
+    /// navigate while Touch ID is up.
     func fill(_ card: AutofillCard, in id: BrowserTab.ID) async {
-        guard pageProfiles[id] == card.profileID,
+        guard pageProfiles[id] == card.profileID, let picked = liveURLs[id], picked.scheme == "https", let page = pages[id],
               await PasswordStore.authenticate(reason: "fill in your \(card.brand.title) card ending in \(card.last4)"),
-              let page = pages[id], pageProfiles[id] == card.profileID, let form = autofillForms[id],
+              let now = liveURLs[id], now.scheme == "https", now.host() == picked.host(), pages[id] === page,
+              pageProfiles[id] == card.profileID, let form = autofillForms[id],
               let number = autofill.number(for: card) else { return }
-        let values = form.values(for: card, number: number)
+        let values = form.values(for: card, number: number, focused: autofillFocus[id])
         guard !values.isEmpty else { return }
         page.evaluate(AutofillScript.fillCall(values)) { _ in }
     }

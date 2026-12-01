@@ -80,6 +80,20 @@ struct AutofillTests {
         #expect(values["12"] == nil)
     }
 
+    @Test func fillsOneAddressSectionAtATime() {
+        let form = AutofillForm([
+            AutofillFieldInfo(id: "1", autocomplete: "shipping address-line1", group: "shipping|0"),
+            AutofillFieldInfo(id: "2", autocomplete: "shipping postal-code", group: "shipping|0"),
+            AutofillFieldInfo(id: "3", autocomplete: "shipping address-level2", group: "shipping|0"),
+            AutofillFieldInfo(id: "4", autocomplete: "billing address-line1", group: "billing|0"),
+            AutofillFieldInfo(id: "5", autocomplete: "billing postal-code", group: "billing|0"),
+        ])
+        let address = AutofillAddress(profileID: profile, street: "1 Infinite Loop", city: "Cupertino", postalCode: "95014")
+        #expect(Set(form.values(for: address).keys) == ["1", "2", "3"])
+        #expect(Set(form.values(for: address, focused: "5").keys) == ["4", "5"])
+        #expect(AutofillMessage.parse(#"{"kind":"af-focus","id":"5"}"#) == .focused("5"))
+    }
+
     @Test func fillsACardButNeverTheSecurityCode() {
         let card = AutofillCard(profileID: profile, cardholder: "Jane Appleseed", last4: "4242", brand: .visa, expMonth: 4, expYear: 2029)
         let values = checkout.values(for: card, number: "4242 4242 4242 4242")
