@@ -77,9 +77,10 @@ EMBARK_TEAM=<team id> scripts/sign-team.sh path/to/Embark.app
 ```
 
 The script picks a profile that carries the entitlement and says whether passkeys are on. A build
-without it leaves WebAuthn to the engine, as before. With team signing, Chromium's engine can still
-use passkeys saved in Embark and unlocked with Touch ID: they need the keychain group
-`<team>.org.chromium.Chromium.webauthn`, which the script adds.
+without it leaves WebAuthn to the engine, as before. (Chromium's own Touch ID passkeys also want a
+keychain group, `<team>.org.chromium.Chromium.webauthn`, but the team ID is compiled into CEF: a
+CEF build without `mac_team_identifier` looks for `.org.chromium.Chromium.webauthn` and can't use
+them whatever the signature.)
 `EMBARK_PASSKEYS=1` runs the page side without the entitlement, to test it; macOS then
 turns down the requests. `EMBARK_PASSKEYS=0` turns it off.
 

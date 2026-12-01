@@ -8,18 +8,17 @@
 // is used when the app answers {"fallback":true}, such as for cross-origin frames.
 (function (send) {
   'use strict';
-  const PKC = window.PublicKeyCredential;
   const container = navigator.credentials;
-  if (!PKC || !container || !window.isSecureContext || window.__embarkPasskeys) return;
+  if (!container || !window.isSecureContext || window.__embarkPasskeys) return;
   Object.defineProperty(window, '__embarkPasskeys', { value: true });
+  // Chromium runs this as the page's context is created, before it adds secure-context
+  // interfaces such as PublicKeyCredential. navigator.credentials is there already, so create
+  // and get are replaced now and PublicKeyCredential's own methods once it appears (a task later).
+  let PKC = window.PublicKeyCredential;
 
   const engineCreate = container.create.bind(container);
   const engineGet = container.get.bind(container);
-  const engineUVPAA = PKC.isUserVerifyingPlatformAuthenticatorAvailable?.bind(PKC);
-  const engineConditional = PKC.isConditionalMediationAvailable?.bind(PKC);
-  const engineCapabilities = PKC.getClientCapabilities?.bind(PKC);
-  const AttestationResponse = window.AuthenticatorAttestationResponse;
-  const AssertionResponse = window.AuthenticatorAssertionResponse;
+  let engineUVPAA, engineCapabilities;
   const parse = JSON.parse, stringify = JSON.stringify;
   const fromCharCode = String.fromCharCode;
 
@@ -89,7 +88,8 @@
 
   const makeCredential = (json, isCreation) => {
     const r = json.response;
-    const response = Object.create((isCreation ? AttestationResponse : AssertionResponse)?.prototype ?? Object.prototype);
+    const ResponseType = isCreation ? window.AuthenticatorAttestationResponse : window.AuthenticatorAssertionResponse;
+    const response = Object.create(ResponseType?.prototype ?? Object.prototype);
     let responseJSON;
     if (isCreation) {
       const authenticatorData = optional(r.authenticatorData), publicKey = optional(r.publicKey);
@@ -117,7 +117,7 @@
         userHandle: r.userHandle ?? undefined,
       };
     }
-    const credential = Object.create(PKC.prototype);
+    const credential = Object.create((PKC ?? window.PublicKeyCredential)?.prototype ?? Object.prototype);
     const extensions = json.clientExtensionResults || {};
     define(credential, {
       id: json.id,
@@ -202,35 +202,48 @@
   Object.defineProperty(proto, 'create', { value: create, writable: true, configurable: true });
   Object.defineProperty(proto, 'get', { value: get, writable: true, configurable: true });
 
-  let available;
-  const isUVPAA = disguise(function isUserVerifyingPlatformAuthenticatorAvailable() {
-    available ??= call({ op: 'available', id: 0 }).then((reply) => {
-      if (reply.fallback) return engineUVPAA ? engineUVPAA() : false;
-      return reply.value === true;
-    });
-    return available;
-  }, 'isUserVerifyingPlatformAuthenticatorAvailable');
-  Object.defineProperty(PKC, 'isUserVerifyingPlatformAuthenticatorAvailable', { value: isUVPAA, writable: true, configurable: true });
+  const installStatics = () => {
+    PKC = window.PublicKeyCredential;
+    if (!PKC) return false;
+    engineUVPAA = PKC.isUserVerifyingPlatformAuthenticatorAvailable?.bind(PKC);
+    engineCapabilities = PKC.getClientCapabilities?.bind(PKC);
+    let available;
+    const isUVPAA = disguise(function isUserVerifyingPlatformAuthenticatorAvailable() {
+      available ??= call({ op: 'available', id: 0 }).then((reply) => {
+        if (reply.fallback) return engineUVPAA ? engineUVPAA() : false;
+        return reply.value === true;
+      });
+      return available;
+    }, 'isUserVerifyingPlatformAuthenticatorAvailable');
+    Object.defineProperty(PKC, 'isUserVerifyingPlatformAuthenticatorAvailable', { value: isUVPAA, writable: true, configurable: true });
 
-  if (engineConditional) {
-    const conditional = disguise(function isConditionalMediationAvailable() { return Promise.resolve(false); },
-      'isConditionalMediationAvailable');
-    Object.defineProperty(PKC, 'isConditionalMediationAvailable', { value: conditional, writable: true, configurable: true });
-  }
+    if (PKC.isConditionalMediationAvailable) {
+      const conditional = disguise(function isConditionalMediationAvailable() { return Promise.resolve(false); },
+        'isConditionalMediationAvailable');
+      Object.defineProperty(PKC, 'isConditionalMediationAvailable', { value: conditional, writable: true, configurable: true });
+    }
 
-  const capabilities = disguise(async function getClientCapabilities() {
-    const base = engineCapabilities ? await engineCapabilities().catch(() => ({})) : {};
-    const platform = await isUVPAA();
-    return Object.assign({}, base, {
-      conditionalCreate: false,
-      conditionalGet: false,
-      hybridTransport: platform,
-      passkeyPlatformAuthenticator: platform,
-      userVerifyingPlatformAuthenticator: platform,
-      relatedOrigins: false,
-      'extension:credProps': true,
-      'extension:appid': true,
-    });
-  }, 'getClientCapabilities');
-  Object.defineProperty(PKC, 'getClientCapabilities', { value: capabilities, writable: true, configurable: true });
+    const capabilities = disguise(async function getClientCapabilities() {
+      const base = engineCapabilities ? await engineCapabilities().catch(() => ({})) : {};
+      const platform = await isUVPAA();
+      // Only what the macOS sheet does: the engine's extensions and signals don't apply.
+      const own = {};
+      for (const key of Object.keys(base)) own[key] = false;
+      return Object.assign(own, {
+        conditionalCreate: false,
+        conditionalGet: false,
+        hybridTransport: platform,
+        passkeyPlatformAuthenticator: platform,
+        userVerifyingPlatformAuthenticator: platform,
+        relatedOrigins: false,
+        'extension:credProps': true,
+        'extension:appid': true,
+      });
+    }, 'getClientCapabilities');
+    Object.defineProperty(PKC, 'getClientCapabilities', { value: capabilities, writable: true, configurable: true });
+    return true;
+  };
+  let tries = 0;
+  const installSoon = () => { if (!installStatics() && ++tries < 20) setTimeout(installSoon, 0); };
+  installSoon();
 })
