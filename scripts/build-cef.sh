@@ -6,7 +6,7 @@
 # AAC video does not play. Building Chromium yourself is the only way to turn them on.
 #
 # Needs: macOS with Xcode (not just the command line tools), python3, git, cmake.
-# Takes: about 120 GB of free disk, 16 GB+ of RAM, and roughly 4-10 hours on Apple silicon.
+# Takes: about 150 GB of free disk, 16 GB+ of RAM, and roughly 4-10 hours on Apple silicon.
 # Safe to re-run: the checkout and build output are kept, and a re-run picks up where it stopped.
 #
 # Settings (environment variables):
@@ -17,13 +17,19 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${CEF_WORK_DIR:-$HOME/cef-build}"
-NEEDED_GB=120
+NEEDED_GB=150
 
 case "$(uname -m)" in
   arm64) PLATFORM=macosarm64 ARCH_FLAG=--arm64-build ;;
   x86_64) PLATFORM=macosx64 ARCH_FLAG=--x64-build ;;
   *) echo "Unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
+
+if ! command -v git-lfs >/dev/null; then
+  # One Chromium dependency (third_party/litert) uses Git LFS; without it the checkout fails.
+  echo "Install git-lfs first (brew install git-lfs)." >&2
+  exit 1
+fi
 
 if ! xcode-select -p | grep -q "Xcode.*\.app"; then
   echo "Chromium needs the full Xcode selected (sudo xcode-select -s /Applications/Xcode.app)." >&2
@@ -55,7 +61,10 @@ curl -fsSL https://raw.githubusercontent.com/chromiumembedded/cef/master/tools/a
 # proprietary_codecs + ffmpeg_branding=Chrome is what turns on H.264, AAC and MP4.
 # is_official_build matches how the prebuilt CEF is built (optimized, no debug checks).
 # Warnings are not errors so a newer Xcode SDK than the branch was tested with still builds.
-export GN_DEFINES="is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome treat_warnings_as_errors=false"
+# The final link of the framework is the disk and memory peak: ThinLTO writes ~40 GB of
+# temporary objects, and the link's memory spills into swap. Turning off the ThinLTO cache and
+# the dSYM bundle (Embark doesn't ship either) keeps it within reach of a 460 GB Mac.
+export GN_DEFINES="is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome treat_warnings_as_errors=false thin_lto_enable_cache=false enable_dsyms=false"
 export CEF_ARCHIVE_FORMAT=tar.bz2
 
 UPDATE_FLAGS=()
@@ -75,11 +84,12 @@ caffeinate -dimsu python3 "$WORK/automate-git.py" \
   --distrib-subdir=embark \
   ${UPDATE_FLAGS[@]+"${UPDATE_FLAGS[@]}"}
 
-ARCHIVE=$(ls -t "$WORK"/chromium/src/cef/binary_distrib/embark/*_minimal.tar.bz2 2>/dev/null | head -1 || true)
-if [ -z "$ARCHIVE" ]; then
-  echo "Build finished but no minimal distribution was found in $WORK/chromium/src/cef/binary_distrib/embark" >&2
+# --distrib-subdir=embark names the archive binary_distrib/embark_minimal.tar.bz2.
+ARCHIVE="$WORK/chromium/src/cef/binary_distrib/embark_minimal.tar.bz2"
+if [ ! -f "$ARCHIVE" ]; then
+  echo "Build finished but $ARCHIVE was not found" >&2
   exit 1
 fi
 echo "Built $ARCHIVE"
 
-CEF_ARCHIVE="$ARCHIVE" "$ROOT/scripts/fetch-cef.sh"
+CEF_ARCHIVE="$ARCHIVE" CEF_H264=1 "$ROOT/scripts/fetch-cef.sh"

@@ -43,3 +43,13 @@ for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   plutil -replace CFBundleName -string "$name" "$dest/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string "dev.embark.browser.helper${id_suffix:+.$id_suffix}" "$dest/Contents/Info.plist"
 done
+
+# A CEF built with proprietary codecs (scripts/build-cef.sh) plays H.264 itself, so Embark keeps
+# H.264-only sites on Chromium instead of moving them to WebKit (see ProtectedMedia).
+# (A marker file, not an Info.plist key: this phase can run before Xcode writes Info.plist.)
+mkdir -p "$APP/Contents/Resources"
+if [ -f "$SRCROOT/Vendor/cef/EMBARK_H264" ]; then
+  touch "$APP/Contents/Resources/EMBARK_H264"
+else
+  rm -f "$APP/Contents/Resources/EMBARK_H264"
+fi
