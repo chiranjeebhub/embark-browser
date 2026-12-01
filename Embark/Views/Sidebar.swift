@@ -179,10 +179,9 @@ private struct AddressPill: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var colorScheme
-    @State private var justCopied = false
     @State private var showsPageInfo = false
     @State private var showsSiteSettings = false
-    /// Share and Copy URL show while the pointer is over the pill, so the site's name has
+    /// Share shows while the pointer is over the pill, so the site's name has
     /// room the rest of the time (as in Arc).
     @State private var isHovering = false
 
@@ -208,17 +207,10 @@ private struct AddressPill: View {
             if let tab, url != nil {
                 PageActionButtons(tabID: tab.id)
             }
-            if let url, isHovering || justCopied {
+            // Copying the address is in the share menu (and ⇧⌘C), so it has no button of its own.
+            if let url, isHovering {
                 ShareButton(url: url)
                     .transition(.opacity)
-                if justCopied {
-                    Text("Copied").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        .transition(.opacity)
-                } else {
-                    Button { copy(url) } label: { Image(systemName: "link").font(.system(size: 13)) }
-                        .help("Copy URL (⇧⌘C)")
-                        .transition(.opacity)
-                }
             }
             if let profile, pool.supportsExtensions {
                 ExtensionsButton(profile: profile)
@@ -248,23 +240,12 @@ private struct AddressPill: View {
         .background(ShareAnchor())
         .anchorPreference(key: AddressPillBoundsKey.self, value: .bounds) { $0 }
         .onHover { hovering in withAnimation(.snappy(duration: 0.18)) { isHovering = hovering } }
-        .animation(.snappy(duration: 0.15), value: justCopied)
     }
 
     /// The site as people say it: "github.com", not "www.github.com".
     static func displayHost(_ url: URL) -> String {
         guard let host = url.host(), !host.isEmpty else { return url.absoluteString }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
-
-    private func copy(_ url: URL) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        justCopied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.2))
-            justCopied = false
-        }
     }
 }
 
