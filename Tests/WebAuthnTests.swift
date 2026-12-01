@@ -76,6 +76,21 @@ struct WebAuthnTests {
         #expect(ip.relyingPartyID(requested: "10.0.0.1") == "10.0.0.1")
     }
 
+    @Test func publicSuffixListRules() throws {
+        let list = PublicSuffixList("// comment\ncom\nar\ncom.ar\n*.ck\n!www.ck\ngithub.io\n")
+        #expect(list.isPublicSuffix("com.ar"))
+        #expect(list.isPublicSuffix("COM.AR"))
+        #expect(!list.isPublicSuffix("example.com.ar"))
+        #expect(list.isPublicSuffix("anything.ck"))
+        #expect(!list.isPublicSuffix("www.ck"))
+        #expect(list.isPublicSuffix("io"))
+        #expect(list.isPublicSuffix("github.io"))
+        #expect(!list.isPublicSuffix("me.github.io"))
+        let origin = try #require(WebAuthnOrigin("https://login.example.com.ar"))
+        #expect(origin.relyingPartyID(requested: "com.ar", suffixes: list) == nil)
+        #expect(origin.relyingPartyID(requested: "example.com.ar", suffixes: list) == "example.com.ar")
+    }
+
     /// An attestation object like Apple's passkeys return: format "none", an ES256 key.
     private static func attestationObject() -> (object: Data, authData: Data, x: Data, y: Data) {
         let x = Data((0..<32).map { UInt8($0) }), y = Data((0..<32).map { UInt8(100 + $0) })

@@ -9,7 +9,8 @@
 (function (send) {
   'use strict';
   const container = navigator.credentials;
-  if (!container || !window.isSecureContext || window.__embarkPasskeys) return;
+  // Sandboxed frames have no origin of their own to sign in for.
+  if (!container || !window.isSecureContext || window.origin === 'null' || window.__embarkPasskeys) return;
   Object.defineProperty(window, '__embarkPasskeys', { value: true });
   // Chromium runs this as the page's context is created, before it adds secure-context
   // interfaces such as PublicKeyCredential. navigator.credentials is there already, so create
@@ -138,6 +139,16 @@
 
   let nextID = 0;
 
+  // A page gets one request without a click or key press (some open the sheet right after
+  // loading); after that each one needs one, so a page can't keep putting the sheet up. The
+  // getter is taken now, before the page's scripts could replace it.
+  const userActivation = navigator.userActivation;
+  const isActiveGetter = (() => {
+    try { return Object.getOwnPropertyDescriptor(Object.getPrototypeOf(userActivation), 'isActive').get; } catch (e) { return null; }
+  })();
+  const hasActivation = () => !isActiveGetter || isActiveGetter.call(userActivation);
+  let usedRequestWithoutActivation = false;
+
   const call = (message) => new Promise((resolve) => send(stringify(message), (reply) => {
     try { resolve(parse(reply)); } catch (e) { resolve({ error: { name: 'UnknownError', message: 'No answer' } }); }
   }));
@@ -146,6 +157,12 @@
 
   const run = (op, options, signal, fallback) => {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
+    if (!hasActivation()) {
+      if (usedRequestWithoutActivation) {
+        return Promise.reject(new DOMException('Passkeys need a click or key press on the page first.', 'NotAllowedError'));
+      }
+      usedRequestWithoutActivation = true;
+    }
     const id = ++nextID;
     let message;
     try {

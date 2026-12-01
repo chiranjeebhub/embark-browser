@@ -217,6 +217,11 @@ private final class PasskeyMessageRelay: NSObject, WKScriptMessageHandlerWithRep
             replyHandler(nil, "This page can't use passkeys.")
             return
         }
+        // Only the tab's page itself; frames are left to WebKit, which knows their real origin.
+        guard message.frameInfo.isMainFrame else {
+            replyHandler(WebAuthnReply.fallback, nil)
+            return
+        }
         page.receivedPasskeyMessage(body, frame: message.frameInfo) { replyHandler($0, nil) }
     }
 }

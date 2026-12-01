@@ -796,13 +796,17 @@ public:
         NSString *frameURL = [NSString stringWithUTF8String:frame->GetURL().ToString().c_str()] ?: @"";
         NSString *topURL = [NSString stringWithUTF8String:browser->GetMainFrame()->GetURL().ToString().c_str()] ?: @"";
         CefRefPtr<CefFrame> replyFrame = frame;
-        [owner_ handlePasskeyMessage:json frameURL:frameURL topURL:topURL reply:^(NSString *reply) {
+        void (^reply)(NSString *) = ^(NSString *reply) {
             if (!replyFrame->IsValid()) return;
             auto response = CefProcessMessage::Create(kPasskeyReplyMessage);
             response->GetArgumentList()->SetInt(0, requestID);
             response->GetArgumentList()->SetString(1, reply.UTF8String);
             replyFrame->SendProcessMessage(PID_RENDERER, response);
-        }];
+        };
+        // Only the tab's page itself. A frame's URL doesn't show whether it's sandboxed (with no
+        // origin of its own), so frames are left to Chromium, which knows their real origin.
+        if (!frame->IsMain()) { reply(@"{\"fallback\":true}"); return true; }
+        [owner_ handlePasskeyMessage:json frameURL:frameURL topURL:topURL reply:reply];
         return true;
     }
 

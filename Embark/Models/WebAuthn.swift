@@ -148,13 +148,13 @@ struct WebAuthnOrigin: Equatable {
     /// The relying party ID a request may use: the page's host, or a registrable domain the host
     /// is part of (a page on login.example.com can use "example.com", never "com" or another
     /// site). Nil when the site asked for one it can't use.
-    func relyingPartyID(requested: String?) -> String? {
+    func relyingPartyID(requested: String?, suffixes: PublicSuffixList = .shared) -> String? {
         guard let requested = requested?.lowercased(), !requested.isEmpty, requested != host else { return host }
         guard !Self.isIPAddress(host), !Self.isIPAddress(requested),
               host.hasSuffix("." + requested),
               requested.contains("."),
               !requested.hasPrefix("."), !requested.hasSuffix("."),
-              !Self.publicSuffixes.contains(requested) else { return nil }
+              !suffixes.isPublicSuffix(requested) else { return nil }
         return requested
     }
 
@@ -165,17 +165,44 @@ struct WebAuthnOrigin: Equatable {
     private static func isIPAddress(_ host: String) -> Bool {
         host.contains(":") || host.split(separator: ".").allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
     }
+}
 
-    /// Shared suffixes under which anyone can have a site, so a relying party ID there would
-    /// cover other people's sites. Single labels ("com") are refused above.
-    static let publicSuffixes: Set<String> = [
-        "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "co.jp", "ne.jp", "or.jp", "co.in", "net.in", "org.in",
-        "firm.in", "gen.in", "ind.in", "com.au", "net.au", "org.au", "com.br", "com.cn", "com.mx", "co.nz",
-        "co.za", "com.sg", "com.tr", "co.kr", "com.tw", "com.hk",
-        "github.io", "gitlab.io", "pages.dev", "workers.dev", "vercel.app", "netlify.app", "herokuapp.com",
-        "web.app", "firebaseapp.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "s3.amazonaws.com",
-        "blogspot.com", "glitch.me", "repl.co", "onrender.com", "fly.dev", "ngrok.io", "ngrok-free.app",
-    ]
+/// The Public Suffix List: names under which anyone can have a site (com, co.uk, github.io), so
+/// a relying party ID there would cover other people's sites. Read from
+/// Resources/PublicSuffix/public_suffix_list.txt.
+struct PublicSuffixList: Sendable {
+    private var rules: Set<String> = []
+    private var wildcards: Set<String> = []
+    private var exceptions: Set<String> = []
+
+    /// The list's text: one rule per line, "//" comments.
+    init(_ text: String) {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let rule = line.split(separator: " ").first.map { $0.lowercased() } ?? ""
+            if rule.isEmpty || rule.hasPrefix("//") { continue }
+            if rule.hasPrefix("!") { exceptions.insert(String(rule.dropFirst())) }
+            else if rule.hasPrefix("*.") { wildcards.insert(String(rule.dropFirst(2))) }
+            else { rules.insert(rule) }
+        }
+    }
+
+    static let shared: PublicSuffixList = {
+        guard let url = Bundle.main.url(forResource: "public_suffix_list", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            // Without the file, the suffixes most often shared.
+            return PublicSuffixList("co.uk\norg.uk\nac.uk\ngov.uk\nco.jp\nco.in\ncom.au\ncom.br\ncom.ar\ngithub.io\npages.dev\nvercel.app\nnetlify.app\nherokuapp.com\nappspot.com\nblogspot.com")
+        }
+        return PublicSuffixList(text)
+    }()
+
+    /// Whether `domain` is a public suffix. Any single label is (the list's implicit "*" rule).
+    func isPublicSuffix(_ domain: String) -> Bool {
+        let domain = domain.lowercased()
+        if exceptions.contains(domain) { return false }
+        if rules.contains(domain) { return true }
+        guard let dot = domain.firstIndex(of: ".") else { return true }
+        return wildcards.contains(String(domain[domain.index(after: dot)...]))
+    }
 }
 
 /// Enough CBOR (RFC 8949) to read attestation objects and COSE keys.

@@ -95,14 +95,16 @@ final class PasskeyBroker {
             return
         }
         // Frames from another site may use passkeys only if the page allows it, which the
-        // engine checks; Embark doesn't see the page's permissions policy.
+        // engine checks; Embark doesn't see the page's permissions policy. (The engines send
+        // only main-frame requests here.)
         guard frame == top else { reply(WebAuthnReply.fallback); return }
         guard active == nil else {
             reply(WebAuthnReply.error("NotAllowedError", "Another passkey request is already open."))
             return
         }
-        guard let window = view?.window, window.isVisible, view?.isHiddenOrHasHiddenAncestor == false else {
-            reply(WebAuthnReply.error("NotAllowedError", "The page isn't showing."))
+        guard let window = view?.window, window.isVisible, window.isKeyWindow, NSApp.isActive,
+              view?.isHiddenOrHasHiddenAncestor == false else {
+            reply(WebAuthnReply.error("NotAllowedError", "The page doesn't have focus."))
             return
         }
 
