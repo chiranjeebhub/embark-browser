@@ -155,16 +155,16 @@ struct NewTabPage: View {
     // MARK: Sections
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Centered, like everything else on the page; the tile rows center themselves too.
+        VStack(alignment: .center, spacing: 12) {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
                 .tracking(0.6)
-                .padding(.leading, 4)
             content()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     @ViewBuilder private func actions(space: Space?) -> some View {

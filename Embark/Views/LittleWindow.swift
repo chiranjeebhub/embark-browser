@@ -29,6 +29,7 @@ struct LittleWindow: View {
                 FaviconView(url: live.url ?? item.tab.url, size: 14)
                 Text((live.url ?? item.tab.url).host() ?? live.title ?? item.tab.title)
                     .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
                 if let space {
@@ -41,6 +42,8 @@ struct LittleWindow: View {
                 }
             }
             .buttonStyle(.borderless)
+            // Borderless buttons are drawn faint; on a theme they need full strength to read.
+            .foregroundStyle(.primary)
             .font(.system(size: 12))
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -54,6 +57,8 @@ struct LittleWindow: View {
             }
         }
         .background { ThemeBackground(theme: theme).ignoresSafeArea() }
+        // Text and buttons follow the space's light or dark theme, as in the browser window.
+        .preferredColorScheme(theme.appearance == .dark ? .dark : theme.appearance == .light ? .light : nil)
         .ignoresSafeArea(.container, edges: .top)
         .navigationTitle(live.title ?? item.tab.title)
         .onDisappear {

@@ -59,7 +59,7 @@ final class BrowserLibrary {
         persists = false
         let profile = Profile(name: "Private", tint: .graphite, isPrivate: true)
         let theme = SpaceTheme(colors: [SpaceTint.graphite.themeColor], intensity: 0.12, appearance: .dark)
-        let space = Space(name: "Private", theme: theme, icon: "eyeglasses", profileID: profile.id)
+        let space = Space(name: "Private", theme: theme, icon: SpaceIcon.pack("venetian-mask"), profileID: profile.id)
         profiles = [profile]
         spaces = [space]
         lastSelectedSpaceID = space.id
@@ -97,13 +97,13 @@ final class BrowserLibrary {
         profiles = [personal, work]
         func fav(_ title: String, _ url: String) -> Favorite { Favorite(title: title, url: URL(string: url)!) }
         spaces = [
-            Space(name: "Personal", theme: SpaceTheme(tint: .purple), icon: "house.fill", profileID: personal.id, favorites: [
+            Space(name: "Personal", theme: SpaceTheme(tint: .purple), icon: SpaceIcon.pack("house"), profileID: personal.id, favorites: [
                 fav("Gmail", "https://mail.google.com"),
                 fav("YouTube", "https://www.youtube.com"),
                 fav("WhatsApp", "https://web.whatsapp.com"),
                 fav("Maps", "https://maps.google.com"),
             ]),
-            Space(name: "Work", theme: SpaceTheme(tint: .blue), icon: "briefcase.fill", profileID: work.id, favorites: [
+            Space(name: "Work", theme: SpaceTheme(tint: .blue), icon: SpaceIcon.pack("briefcase"), profileID: work.id, favorites: [
                 fav("Gmail", "https://mail.google.com"),
                 fav("Calendar", "https://calendar.google.com"),
                 fav("Slack", "https://app.slack.com"),

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// A space's icon: its symbol, its emoji or letters, or the first letter of its name.
+/// A space's icon: one of Embark's icons, its emoji or letters, or the first letter of its name.
 struct SpaceIconView: View {
     let icon: String?
     let name: String
@@ -9,6 +9,8 @@ struct SpaceIconView: View {
 
     var body: some View {
         switch SpaceIcon.kind(of: icon) {
+        case .pack(let name):
+            PackIcon(name: name, size: size)
         case .symbol(let symbol):
             Image(systemName: symbol).font(.system(size: size))
         case .text(let text):
@@ -16,6 +18,24 @@ struct SpaceIconView: View {
         case .initial:
             Text(name.prefix(1).uppercased()).font(.system(size: size, weight: .bold))
         }
+    }
+}
+
+/// An icon from Embark's set (Lucide line icons), sized like a symbol at `size` points and drawn
+/// in the foreground style.
+struct PackIcon: View {
+    let name: String
+    var size: CGFloat = 15
+
+    var body: some View {
+        Image("SpaceIcons/\(name)")
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            // The artwork leaves a margin around the glyph; this matches a symbol's visual size.
+            .frame(width: size * 1.2, height: size * 1.2)
+            .accessibilityHidden(true)
     }
 }
 
@@ -43,23 +63,23 @@ struct ProfileBadge: View {
     }
 }
 
-/// Picks a space's icon: a symbol (searchable, with ones suggested by the name), an emoji, or
-/// one or two letters. Changes apply as they're picked.
+/// Picks a space's icon: one of Embark's icons (searchable, by section, with ones suggested by
+/// the name), an emoji, or one or two letters. Changes apply as they're picked.
 struct IconPicker: View {
     @Binding var icon: String?
     let name: String
     let accent: Color
-    @State private var tab = Tab.symbols
+    @State private var tab = Tab.icons
     @State private var search = ""
     @State private var typedEmoji = ""
     @State private var letters = ""
 
     enum Tab: String, CaseIterable {
-        case symbols = "Symbols", emoji = "Emoji", letters = "Letters"
+        case icons = "Icons", emoji = "Emoji", letters = "Letters"
     }
 
-    private static let available = SpaceIcon.choices.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
-    private let columns = Array(repeating: GridItem(.fixed(30), spacing: 4), count: 8)
+    private let columns = Array(repeating: GridItem(.fixed(Self.cellSize), spacing: 4), count: 8)
+    static let cellSize: CGFloat = 32
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -70,76 +90,91 @@ struct IconPicker: View {
             .labelsHidden()
 
             switch tab {
-            case .symbols: symbols
+            case .icons: icons
             case .emoji: emoji
             case .letters: lettersField
             }
 
-            Divider()
-            HStack {
-                Button("Use First Letter") { icon = nil }
-                    .buttonStyle(.link)
-                    .disabled(icon == nil)
+            HStack(spacing: 10) {
+                // The icon as the space will show it.
+                SpaceIconView(icon: icon, name: name, size: 17)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(accent.gradient, in: .rect(cornerRadius: 9, style: .continuous))
+                    .shadow(color: accent.opacity(0.35), radius: 4, y: 2)
+                Text(name.isEmpty ? "Space" : name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
                 Spacer()
-                SpaceIconView(icon: icon, name: name, size: 15)
-                    .foregroundStyle(accent)
-                    .frame(width: 28, height: 28)
-                    .background(accent.opacity(0.15), in: .rect(cornerRadius: 8))
+                Button("Use First Letter") { icon = nil }
+                    .controlSize(.small)
+                    .disabled(icon == nil)
             }
+            .padding(.top, 2)
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: 318)
+        // Solid enough that what's behind doesn't muddy the icons.
+        .presentationBackground(.thickMaterial)
         .onAppear {
             switch SpaceIcon.kind(of: icon) {
-            case .symbol: tab = .symbols
+            case .pack, .symbol: tab = .icons
             case .text(let text):
                 let isEmoji = text.unicodeScalars.contains { $0.value > 0x7F && $0.properties.isEmoji }
                 tab = isEmoji ? .emoji : .letters
                 if !isEmoji { letters = text }
-            case .initial: tab = .symbols
+            case .initial: tab = .icons
             }
         }
     }
 
-    @ViewBuilder private var symbols: some View {
+    @ViewBuilder private var icons: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search symbols", text: $search).textFieldStyle(.plain)
+            TextField("Search icons", text: $search).textFieldStyle(.plain)
         }
         .font(.system(size: 13))
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
+        .padding(.horizontal, 9)
+        .frame(height: 30)
+        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 9, style: .continuous))
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                let suggested = SpaceIcon.suggestions(for: name).filter(Self.available.contains)
-                if search.isEmpty, !suggested.isEmpty {
-                    section("Suggested for “\(name)”")
-                    grid(suggested)
-                    section("All")
+            LazyVStack(alignment: .leading, spacing: 10) {
+                let query = search.trimmingCharacters(in: .whitespaces).lowercased()
+                if query.isEmpty {
+                    let suggested = SpaceIcon.suggestions(for: name).compactMap { value -> String? in
+                        guard case .pack(let icon) = SpaceIcon.kind(of: value) else { return nil }
+                        return icon
+                    }
+                    if !suggested.isEmpty {
+                        section("Suggested for “\(name)”")
+                        grid(suggested)
+                    }
+                    ForEach(SpaceIconPack.sections, id: \.title) { section in
+                        self.section(section.title)
+                        grid(section.icons.map(\.name))
+                    }
+                } else {
+                    let words = query.split(separator: " ")
+                    let matches = SpaceIconPack.all.filter { icon in words.allSatisfy { icon.keywords.contains($0) } }
+                    if matches.isEmpty {
+                        Text("No icons match “\(search)”").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    grid(matches.map(\.name))
                 }
-                let matches = filtered
-                if matches.isEmpty {
-                    Text("No symbols match “\(search)”").font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                grid(matches)
             }
         }
-        .frame(height: 230)
+        .frame(height: 260)
     }
 
-    private var filtered: [String] {
-        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return Self.available }
-        return Self.available.filter { $0.replacingOccurrences(of: ".", with: " ").contains(query) }
-    }
-
-    private func grid(_ symbols: [String]) -> some View {
+    private func grid(_ names: [String]) -> some View {
         LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(symbols, id: \.self) { symbol in
-                cell(selected: icon == symbol) { icon = symbol } label: { Image(systemName: symbol).font(.system(size: 14)) }
-                    .help(symbol)
+            ForEach(names, id: \.self) { name in
+                cell(selected: SpaceIcon.kind(of: icon) == .pack(name)) { icon = SpaceIcon.pack(name) } label: {
+                    PackIcon(name: name, size: 15)
+                }
+                .help(name.replacingOccurrences(of: "-", with: " ").capitalized)
             }
         }
     }
@@ -148,7 +183,7 @@ struct IconPicker: View {
         LazyVGrid(columns: columns, spacing: 4) {
             ForEach(SpaceIcon.emoji, id: \.self) { emoji in
                 let value = SpaceIcon.text(emoji)
-                cell(selected: icon == value) { icon = value } label: { Text(emoji).font(.system(size: 17)) }
+                cell(selected: icon == value, tintsGlyph: false) { icon = value } label: { Text(emoji).font(.system(size: 19)) }
             }
         }
         HStack(spacing: 8) {
@@ -181,14 +216,41 @@ struct IconPicker: View {
         Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
     }
 
-    private func cell(selected: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    private func cell(selected: Bool, tintsGlyph: Bool = true, action: @escaping () -> Void,
+                      @ViewBuilder label: () -> some View) -> some View {
+        IconCell(selected: selected, tintsGlyph: tintsGlyph, accent: accent, action: action, label: label())
+    }
+}
+
+/// One choice in the picker: the glyph in the space's color with no box around it, a soft
+/// tile under the pointer, and a filled tile with a white glyph once picked.
+private struct IconCell<Label: View>: View {
+    let selected: Bool
+    let tintsGlyph: Bool
+    let accent: Color
+    let action: () -> Void
+    let label: Label
+    @State private var hovering = false
+
+    var body: some View {
         Button(action: action) {
-            label()
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .frame(width: 30, height: 30)
-                .background(selected ? AnyShapeStyle(accent) : AnyShapeStyle(.quaternary.opacity(0.5)), in: .rect(cornerRadius: 8))
-                .contentShape(.rect(cornerRadius: 8))
+            label
+                .foregroundStyle(selected ? AnyShapeStyle(.white) : tintsGlyph ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
+                .frame(width: IconPicker.cellSize, height: IconPicker.cellSize)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    if selected {
+                        shape.fill(accent.gradient).shadow(color: accent.opacity(0.4), radius: 4, y: 2)
+                    } else if hovering {
+                        shape.fill(accent.opacity(0.14))
+                    }
+                }
+                .scaleEffect(hovering && !selected ? 1.08 : 1)
+                .contentShape(.rect(cornerRadius: 9))
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.snappy(duration: 0.15), value: hovering)
+        .animation(.snappy(duration: 0.2), value: selected)
     }
 }

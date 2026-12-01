@@ -35,12 +35,13 @@ struct ShareButton: View {
             Image(systemName: "square.and.arrow.up").font(.system(size: 13)).offset(y: -1)
         }
         .help("Share")
-        .background(ShareAnchor())
     }
 }
 
-/// Marks where a window's share menu opens from.
-private struct ShareAnchor: NSViewRepresentable {
+/// Marks where a window's share menu opens from: the address pill, which stays put while the
+/// share button itself only shows on hover (so the menu keeps its anchor once the pointer
+/// moves into it).
+struct ShareAnchor: NSViewRepresentable {
     final class AnchorView: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()

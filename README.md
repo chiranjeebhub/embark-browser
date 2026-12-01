@@ -114,3 +114,6 @@ Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Space icons are from [Lucide](https://lucide.dev) (ISC, see
+[Embark/Resources/LucideIcons-LICENSE.txt](Embark/Resources/LucideIcons-LICENSE.txt)).

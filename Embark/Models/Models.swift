@@ -46,7 +46,7 @@ struct Space: Identifiable, Codable, Hashable {
     var tint: SpaceTint?
     /// Colors, grain and appearance. nil for state saved before themes.
     var theme: SpaceTheme?
-    /// Shown in the space switcher: an SF Symbol, or text (see `SpaceIcon.Kind`). nil shows the
+    /// Shown in the space switcher: one of Embark's icons, or text (see `SpaceIcon.Kind`). nil shows the
     /// name's first letter.
     var icon: String?
     var profileID: Profile.ID
@@ -86,21 +86,6 @@ struct Split: Identifiable, Codable, Hashable {
 }
 
 enum SpaceIcon {
-    /// Symbols offered when creating or editing a space.
-    static let choices = [
-        "house.fill", "briefcase.fill", "person.fill", "person.2.fill", "graduationcap.fill", "book.fill",
-        "books.vertical.fill", "newspaper.fill", "hammer.fill", "wrench.and.screwdriver.fill",
-        "chevron.left.forwardslash.chevron.right", "terminal.fill", "paintbrush.fill", "paintpalette.fill",
-        "pencil.and.scribble", "camera.fill", "photo.fill", "film.fill", "music.note", "headphones",
-        "gamecontroller.fill", "tv.fill", "cart.fill", "bag.fill", "creditcard.fill", "banknote.fill",
-        "chart.line.uptrend.xyaxis", "chart.pie.fill", "building.2.fill", "storefront.fill", "airplane",
-        "car.fill", "map.fill", "globe.americas.fill", "heart.fill", "star.fill", "flag.fill", "bookmark.fill",
-        "leaf.fill", "tree.fill", "flame.fill", "bolt.fill", "drop.fill", "sun.max.fill", "moon.fill",
-        "cloud.fill", "sparkles", "wand.and.stars", "lightbulb.fill", "brain.head.profile", "atom", "flask.fill",
-        "stethoscope", "figure.run", "dumbbell.fill", "fork.knife", "cup.and.saucer.fill", "pawprint.fill",
-        "gift.fill", "calendar", "envelope.fill", "bubble.left.and.bubble.right.fill", "lock.fill", "shield.fill",
-    ]
-
     /// Emoji offered in the icon picker; any other can be typed.
     static let emoji = [
         "💼", "🏠", "🎓", "🧪", "🎨", "🎧", "🛒", "✈️", "📚", "💡", "🚀", "🌱",
@@ -110,7 +95,9 @@ enum SpaceIcon {
 
     /// What a space's `icon` holds.
     enum Kind: Equatable {
-        /// An SF Symbol name.
+        /// An icon from Embark's own set (`SpaceIconPack`), saved as "icon:" and its name.
+        case pack(String)
+        /// An SF Symbol name, as saved before Embark had its own icons.
         case symbol(String)
         /// An emoji or up to two letters, saved as "text:" and the text.
         case text(String)
@@ -119,6 +106,7 @@ enum SpaceIcon {
     }
 
     private static let textPrefix = "text:"
+    private static let packPrefix = "icon:"
 
     static func kind(of icon: String?) -> Kind {
         guard let icon, !icon.isEmpty else { return .initial }
@@ -126,8 +114,18 @@ enum SpaceIcon {
             let text = String(icon.dropFirst(textPrefix.count))
             return text.isEmpty ? .initial : .text(text)
         }
+        if icon.hasPrefix(packPrefix) {
+            let name = String(icon.dropFirst(packPrefix.count))
+            return SpaceIconPack.names.contains(name) ? .pack(name) : .initial
+        }
+        // Symbols picked before Embark had its own icons show as the matching one, so every
+        // space's icon is drawn the same way.
+        if let name = legacySymbols[icon] { return .pack(name) }
         return .symbol(icon)
     }
+
+    /// The `icon` value for an icon from Embark's set.
+    static func pack(_ name: String) -> String { packPrefix + name }
 
     /// The `icon` value for text: an emoji, or one or two letters. Empty text means none.
     static func text(_ text: String) -> String? {
@@ -135,40 +133,65 @@ enum SpaceIcon {
         return trimmed.isEmpty ? nil : textPrefix + String(trimmed.prefix(2))
     }
 
-    /// Symbols that fit a space's name, best first: "Work" suggests a briefcase.
+    /// Icons that fit a space's name, best first, as `icon` values: "Work" suggests a briefcase.
     static func suggestions(for name: String) -> [String] {
         let words = name.lowercased().split { !$0.isLetter }.map(String.init)
         var result: [String] = []
         for word in words {
             // Short keywords must match a whole word, so "me" doesn't match "meeting".
-            for (keywords, symbols) in keywordSymbols
+            for (keywords, icons) in keywordIcons
             where keywords.contains(where: { word == $0 || ($0.count >= 3 && word.hasPrefix($0)) }) {
-                for symbol in symbols where !result.contains(symbol) { result.append(symbol) }
+                for icon in icons.map(pack) where !result.contains(icon) { result.append(icon) }
             }
         }
         return result
     }
 
-    private static let keywordSymbols: [([String], [String])] = [
-        (["work", "job", "office", "business", "client"], ["briefcase.fill", "building.2.fill", "chart.line.uptrend.xyaxis"]),
-        (["home", "personal", "family", "life", "me"], ["house.fill", "person.fill", "heart.fill"]),
-        (["study", "school", "class", "uni", "college", "learn", "course"], ["graduationcap.fill", "book.fill", "brain.head.profile"]),
-        (["read", "book", "news"], ["book.fill", "books.vertical.fill", "newspaper.fill"]),
-        (["code", "dev", "program", "engineer", "project", "side", "build"], ["chevron.left.forwardslash.chevron.right", "terminal.fill", "hammer.fill"]),
-        (["design", "art", "draw", "paint", "creative"], ["paintbrush.fill", "paintpalette.fill", "pencil.and.scribble"]),
-        (["shop", "buy", "store"], ["cart.fill", "bag.fill", "creditcard.fill"]),
-        (["money", "finance", "bank", "invest", "budget", "tax"], ["banknote.fill", "creditcard.fill", "chart.pie.fill"]),
-        (["travel", "trip", "vacation", "holiday", "flight"], ["airplane", "map.fill", "globe.americas.fill"]),
-        (["music", "song", "audio", "podcast"], ["music.note", "headphones"]),
-        (["game", "gaming", "play"], ["gamecontroller.fill"]),
-        (["photo", "camera", "picture"], ["camera.fill", "photo.fill"]),
-        (["video", "movie", "film", "watch", "stream"], ["film.fill", "tv.fill"]),
-        (["health", "fitness", "gym", "sport", "run", "workout"], ["figure.run", "dumbbell.fill", "heart.fill"]),
-        (["food", "cook", "recipe", "kitchen"], ["fork.knife", "cup.and.saucer.fill"]),
-        (["research", "science", "lab"], ["flask.fill", "atom", "lightbulb.fill"]),
-        (["idea", "think", "note"], ["lightbulb.fill", "sparkles"]),
-        (["mail", "email", "chat", "social"], ["envelope.fill", "bubble.left.and.bubble.right.fill"]),
-        (["pet", "dog", "cat"], ["pawprint.fill"]),
+    private static let keywordIcons: [([String], [String])] = [
+        (["work", "job", "office", "business", "client"], ["briefcase", "building-2", "chart-line"]),
+        (["home", "personal", "family", "life", "me"], ["house", "users", "heart"]),
+        (["study", "school", "class", "uni", "college", "learn", "course"], ["graduation-cap", "book-open", "brain"]),
+        (["read", "book", "news"], ["book-open", "library", "newspaper"]),
+        (["code", "dev", "program", "engineer", "project", "side", "build"], ["code", "square-terminal", "hammer"]),
+        (["design", "art", "draw", "paint", "creative"], ["paintbrush", "palette", "pen-tool"]),
+        (["shop", "buy", "store"], ["shopping-cart", "store", "credit-card"]),
+        (["money", "finance", "bank", "invest", "budget", "tax"], ["wallet", "piggy-bank", "trending-up"]),
+        (["travel", "trip", "vacation", "holiday", "flight"], ["plane", "map", "globe"]),
+        (["music", "song", "audio", "podcast"], ["music", "headphones", "mic"]),
+        (["game", "gaming", "play", "fun"], ["gamepad-2", "joystick", "dices"]),
+        (["photo", "camera", "picture"], ["camera", "aperture", "image"]),
+        (["video", "movie", "film", "watch", "stream"], ["clapperboard", "popcorn", "tv"]),
+        (["health", "fitness", "gym", "sport", "run", "workout"], ["dumbbell", "footprints", "heart-pulse"]),
+        (["food", "cook", "recipe", "kitchen"], ["cooking-pot", "utensils", "coffee"]),
+        (["research", "science", "lab"], ["flask-conical", "atom", "microscope"]),
+        (["idea", "think", "note"], ["lightbulb", "sparkles", "notebook-pen"]),
+        (["mail", "email", "chat", "social"], ["mail", "messages-square", "users-round"]),
+        (["pet", "dog", "cat"], ["paw-print", "dog", "cat"]),
+        (["private", "secret", "incognito"], ["venetian-mask", "glasses", "lock-keyhole"]),
+    ]
+
+    /// The symbols Embark offered before it had its own icons, and the icon each now shows as.
+    static let legacySymbols: [String: String] = [
+        "house.fill": "house", "briefcase.fill": "briefcase", "person.fill": "smile", "person.2.fill": "users",
+        "graduationcap.fill": "graduation-cap", "book.fill": "book-open", "books.vertical.fill": "library",
+        "newspaper.fill": "newspaper", "hammer.fill": "hammer", "wrench.and.screwdriver.fill": "toolbox",
+        "chevron.left.forwardslash.chevron.right": "code", "terminal.fill": "square-terminal",
+        "paintbrush.fill": "paintbrush", "paintpalette.fill": "palette", "pencil.and.scribble": "pen-tool",
+        "camera.fill": "camera", "photo.fill": "image", "film.fill": "clapperboard", "music.note": "music",
+        "headphones": "headphones", "gamecontroller.fill": "gamepad-2", "tv.fill": "tv",
+        "cart.fill": "shopping-cart", "bag.fill": "shopping-basket", "creditcard.fill": "credit-card",
+        "banknote.fill": "wallet", "chart.line.uptrend.xyaxis": "chart-line", "chart.pie.fill": "chart-pie",
+        "building.2.fill": "building-2", "storefront.fill": "store", "airplane": "plane",
+        "car.fill": "car", "map.fill": "map", "globe.americas.fill": "earth",
+        "heart.fill": "heart", "star.fill": "star", "flag.fill": "flag", "bookmark.fill": "bookmark",
+        "leaf.fill": "leaf", "tree.fill": "tree-deciduous", "flame.fill": "flame", "bolt.fill": "zap", "drop.fill": "droplet",
+        "sun.max.fill": "sun", "moon.fill": "moon", "cloud.fill": "cloud", "sparkles": "sparkles",
+        "wand.and.stars": "wand-sparkles", "lightbulb.fill": "lightbulb", "brain.head.profile": "brain", "atom": "atom",
+        "flask.fill": "flask-conical", "stethoscope": "stethoscope", "figure.run": "footprints",
+        "dumbbell.fill": "dumbbell", "fork.knife": "utensils", "cup.and.saucer.fill": "coffee",
+        "pawprint.fill": "paw-print", "gift.fill": "gift", "calendar": "calendar-days", "envelope.fill": "mail",
+        "bubble.left.and.bubble.right.fill": "messages-square", "lock.fill": "lock-keyhole", "shield.fill": "shield",
+        "eyeglasses": "glasses",
     ]
 }
 

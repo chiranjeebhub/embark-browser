@@ -266,6 +266,8 @@ private struct SettingsWindowStyler: NSViewRepresentable {
             guard let window else { return }
             window.styleMask.insert(.fullSizeContentView)
             window.titlebarAppearsTransparent = true
+            // No shaded strip where the title bar crosses the page card.
+            window.titlebarSeparatorStyle = .none
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.toolbar = nil

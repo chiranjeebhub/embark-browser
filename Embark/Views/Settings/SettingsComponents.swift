@@ -27,6 +27,9 @@ struct SettingsPage<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // The card already sits below the traffic lights; without this the scroll view also
+            // insets for the title bar, leaving an empty band above the title.
+            .ignoresSafeArea(.container, edges: .top)
             // The page is a card below the title bar, so no edge fade where the title bar is.
             .scrollEdgeEffectHidden(true, for: .top)
             .onAppear { scroll(proxy) }

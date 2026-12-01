@@ -46,7 +46,9 @@ struct GeneralSettings: View {
                         ForEach(ArchiveAfter.allCases) { Text($0.title).tag($0) }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    // A pop-up rather than a segmented control, which left the label and its
+                    // description three words wide.
+                    .pickerStyle(.menu)
                     .fixedSize()
                 }
             }
