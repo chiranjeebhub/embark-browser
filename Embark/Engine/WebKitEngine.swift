@@ -56,6 +56,7 @@ final class WebKitEngine: BrowserEngine {
 final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegate {
     private let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
+    fileprivate let passkeys: PasskeyBroker
     weak var delegate: BrowserPageDelegate?
     /// `allowsBackForwardNavigationGestures`.
     var hasNativeSwipeNavigation: Bool { true }
@@ -75,9 +76,18 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
         // Reports what the page plays, for the tab's speaker and the mini player.
         config.userContentController.addUserScript(WKUserScript(source: Self.mediaScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.add(relay, name: "embarkMedia")
+        // Passkeys through macOS's passkey sheet, in every frame before the page's own scripts.
+        let passkeyRelay = PasskeyMessageRelay()
+        if let script = PasskeyBroker.webKitScript {
+            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart,
+                                                                    forMainFrameOnly: false, in: .page))
+            config.userContentController.addScriptMessageHandler(passkeyRelay, contentWorld: .page, name: PasskeyBroker.webKitHandlerName)
+        }
         webView = WKWebView(frame: .zero, configuration: config)
+        passkeys = PasskeyBroker(view: webView)
         super.init()
         relay.page = self
+        passkeyRelay.page = self
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -108,6 +118,8 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
     func close() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "embarkLogin")
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "embarkMedia")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: PasskeyBroker.webKitHandlerName, contentWorld: .page)
+        passkeys.cancelAll()
         observations.removeAll()
         webView.stopLoading()
         webView.removeFromSuperview()
@@ -128,6 +140,12 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
     /// WebKit has no public switch to mute a page, so the media script mutes its elements,
     /// again on every page the tab loads.
     private var isAudioMuted = false
+
+    fileprivate func receivedPasskeyMessage(_ message: String, frame: WKFrameInfo, reply: @escaping @MainActor (String) -> Void) {
+        let origin = frame.securityOrigin
+        let frameOrigin = WebAuthnOrigin(scheme: origin.protocol, host: origin.host, port: origin.port)
+        passkeys.handle(message, frame: frameOrigin, top: WebAuthnOrigin(url: webView.url), reply: reply)
+    }
 
     fileprivate func receivedMediaMessage(_ message: String) {
         delegate?.page(self, didPostMediaMessage: message)
@@ -185,5 +203,20 @@ private final class LoginMessageRelay: NSObject, WKScriptMessageHandler {
         MainActor.assumeIsolated {
             if isMedia { page?.receivedMediaMessage(body) } else { page?.receivedLoginMessage(body) }
         }
+    }
+}
+
+/// Hands the passkey script's requests to the page and its answers back to the script.
+@MainActor
+private final class PasskeyMessageRelay: NSObject, WKScriptMessageHandlerWithReply {
+    weak var page: WebKitPage?
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let body = message.body as? String, let page else {
+            replyHandler(nil, "This page can't use passkeys.")
+            return
+        }
+        page.receivedPasskeyMessage(body, frame: message.frameInfo) { replyHandler($0, nil) }
     }
 }

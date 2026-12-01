@@ -11,6 +11,11 @@
 # (or run xcodebuild with -allowProvisioningUpdates DEVELOPMENT_TEAM=<team>) to make one.
 # The app's code identity changes from the self-signed one, so macOS asks once more for the
 # "Embark Safe Storage" keychain item.
+#
+# Once Apple has granted the team the "macOS Web Browser Public Key Credential" capability for
+# the app ID, the profile includes com.apple.developer.web-browser.public-key-credential and
+# this script signs it in: sites can then use passkeys from iCloud Keychain, passwords apps,
+# phones and security keys through macOS's passkey sheet (Engine/Passkeys.swift).
 set -euo pipefail
 
 APP="${1:?usage: EMBARK_TEAM=<team id> scripts/sign-team.sh path/to/Embark.app}"
@@ -36,8 +41,20 @@ for p in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.provis
   case "$TEAM.$BUNDLE_ID" in $APP_ID) ;; *) continue ;; esac
   EXPIRES="$(date -j -f '%a %b %d %T %Z %Y' "$(get ExpirationDate)" +%s 2>/dev/null || echo 0)"
   [ "$EXPIRES" -gt "$(date +%s)" ] || continue
+  # Prefer a profile that carries the passkey entitlement over a newer one without it.
+  HAS_PASSKEYS=0
+  [ "$(get 'Entitlements:com.apple.developer.web-browser.public-key-credential')" = "true" ] && HAS_PASSKEYS=1
+  if [ "$HAS_PASSKEYS" = 1 ] && [ "${PROFILE_HAS_PASSKEYS:-0}" = 0 ]; then
+    PROFILE="$p"; NEWEST="$EXPIRES"; PROFILE_HAS_PASSKEYS=1; continue
+  fi
+  [ "$HAS_PASSKEYS" = 1 ] || [ "${PROFILE_HAS_PASSKEYS:-0}" = 0 ] || continue
   if [ -z "$NEWEST" ] || [ "$EXPIRES" -gt "$NEWEST" ]; then PROFILE="$p"; NEWEST="$EXPIRES"; fi
 done
+PASSKEY_ENTITLEMENT=""
+if [ "${PROFILE_HAS_PASSKEYS:-0}" = 1 ]; then
+  PASSKEY_ENTITLEMENT="	<key>com.apple.developer.web-browser.public-key-credential</key>
+	<true/>"
+fi
 if [ -z "$PROFILE" ]; then
   echo "No macOS provisioning profile for $TEAM.$BUNDLE_ID that includes this Mac." >&2
   echo "Build once with: xcodebuild -scheme EmbarkChromium -allowProvisioningUpdates DEVELOPMENT_TEAM=$TEAM" >&2
@@ -70,6 +87,7 @@ cat > "$WORK/app.entitlements" <<EOF
 	<array>
 		<string>$TEAM.org.chromium.Chromium.webauthn</string>
 	</array>
+$PASSKEY_ENTITLEMENT
 </dict>
 </plist>
 EOF
@@ -96,3 +114,9 @@ sign --preserve-metadata=identifier --entitlements "$WORK/app.entitlements" "$AP
 
 codesign --verify --deep --strict "$APP"
 echo "Signed $APP for team $TEAM with $(basename "$PROFILE")"
+if [ "${PROFILE_HAS_PASSKEYS:-0}" = 1 ]; then
+  echo "Passkeys through macOS are on (the profile has the web browser public key credential entitlement)."
+else
+  echo "Passkeys through macOS stay off: the profile lacks com.apple.developer.web-browser.public-key-credential." >&2
+  echo "Request the \"macOS Web Browser Public Key Credential\" capability for $BUNDLE_ID, then make a new profile." >&2
+fi

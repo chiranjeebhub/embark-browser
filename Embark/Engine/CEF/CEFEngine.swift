@@ -7,6 +7,8 @@ final class CEFEngine: BrowserEngine {
     static let cacheRoot = BrowserStore.supportDirectory.appending(path: "Chromium", directoryHint: .isDirectory)
 
     func makePage(url: URL, profile: Profile) -> BrowserPage {
+        // Passkeys through macOS's passkey sheet, when Apple allows Embark to (see PasskeyBroker).
+        if EMBCEFBrowser.passkeyScript == nil { EMBCEFBrowser.passkeyScript = PasskeyBroker.pageScript }
         let browser: EMBCEFBrowser
         if profile.isPrivate == true {
             browser = EMBCEFBrowser(url: url, privateSessionID: profile.id.uuidString)
@@ -132,6 +134,7 @@ final class CEFEngine: BrowserEngine {
 @MainActor
 final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     private let browser: EMBCEFBrowser
+    private let passkeys: PasskeyBroker
     private var title: String?
     private var url: URL?
     weak var delegate: BrowserPageDelegate?
@@ -141,6 +144,7 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
 
     init(browser: EMBCEFBrowser, url: URL) {
         self.browser = browser
+        passkeys = PasskeyBroker(view: browser.view)
         baseScript = browser.documentScript ?? ""
         super.init()
         browser.delegate = self
@@ -160,7 +164,10 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     func goBack() { browser.goBack() }
     func goForward() { browser.goForward() }
     func reload() { browser.reload() }
-    func close() { browser.close() }
+    func close() {
+        passkeys.cancelAll()
+        browser.close()
+    }
     func find(_ text: String, forward: Bool, findNext: Bool) { browser.find(text, forward: forward, findNext: findNext) }
     func stopFinding() { browser.stopFinding() }
     func exitFullscreen() { browser.exitFullscreen() }
@@ -245,6 +252,14 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
 
     func fillLogin(username: String, password: String) {
         browser.runScript(LoginScript.fillCall(username: username, password: password))
+    }
+
+    nonisolated func cefBrowser(_ browser: EMBCEFBrowser, passkeyMessage message: String, frameURL: String, topURL: String,
+                                reply: @escaping (String) -> Void) {
+        nonisolated(unsafe) let reply = reply
+        MainActor.assumeIsolated {
+            passkeys.handle(message, frame: WebAuthnOrigin(frameURL), top: WebAuthnOrigin(topURL)) { reply($0) }
+        }
     }
 
     nonisolated func cefBrowser(_ browser: EMBCEFBrowser, didPostMediaMessage message: String) {

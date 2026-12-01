@@ -73,6 +73,15 @@ typedef NS_ENUM(NSInteger, EMBPermissionValue) {
 /// `scriptResultPrefix`), without the prefix.
 - (void)cefBrowser:(EMBCEFBrowser *)browser didReturnScriptResult:(NSString *)result
     NS_SWIFT_NAME(cefBrowser(_:didReturnScriptResult:));
+/// A message from the passkey script (Resources/Passkeys/Passkeys.js). `frameURL` is the
+/// address of the frame that sent it and `topURL` the tab's page, as Chromium knows them. Call
+/// `reply` once with the answer, on the main thread.
+- (void)cefBrowser:(EMBCEFBrowser *)browser
+    passkeyMessage:(NSString *)message
+          frameURL:(NSString *)frameURL
+            topURL:(NSString *)topURL
+             reply:(void (^)(NSString *reply))reply
+    NS_SWIFT_NAME(cefBrowser(_:passkeyMessage:frameURL:topURL:reply:));
 /// The page's renderer process ended, from a crash or from running out of memory.
 - (void)cefBrowser:(EMBCEFBrowser *)browser renderProcessTerminatedOutOfMemory:(BOOL)outOfMemory
     NS_SWIFT_NAME(cefBrowser(_:renderProcessTerminatedOutOfMemory:));
@@ -173,6 +182,9 @@ typedef NS_ENUM(NSInteger, EMBDownloadState) {
 - (void)showDevTools;
 /// Runs in the main frame of every page this browser loads, once it has loaded.
 @property (nonatomic, copy, nullable) NSString *documentScript;
+/// The passkey script, set before the first tab opens. Each frame's renderer runs it before the
+/// page's own scripts (see HelperMain.mm). Nil leaves WebAuthn to Chromium.
+@property (class, nonatomic, copy, nullable) NSString *passkeyScript;
 /// Console lines starting with this go to `cefBrowser:didPostLoginMessage:` and aren't logged.
 @property (nonatomic, copy, nullable) NSString *loginMessagePrefix;
 /// Console lines starting with this go to `cefBrowser:didPostMediaMessage:` and aren't logged.

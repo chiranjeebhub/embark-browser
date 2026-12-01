@@ -55,18 +55,36 @@ The first run creates an "Embark Local Dev" identity in its own keychain under
 "Always Allow" once after that; later rebuilds signed the same way are remembered. CI
 doesn't sign and isn't affected.
 
-With an Apple developer team, sign with it instead to turn on Chromium's Touch ID passkeys
-(saved in Embark and unlocked with your fingerprint). They need a keychain group, which macOS
-only allows for apps signed by a team with a provisioning profile:
+### Passkeys
+
+Embark sends passkey requests from both engines to macOS's own passkey sheet, the one Safari
+uses. It offers passkeys from iCloud Keychain or a passwords app, a phone nearby (QR code), and
+security keys. A page script (`Embark/Resources/Passkeys/Passkeys.js`) takes over
+`navigator.credentials` and `Embark/Engine/Passkeys.swift` makes the requests. Chromium's
+renderers run the script before a page's own scripts and pass requests to the app with the frame
+they came from. The app takes the site from that frame, never from the page's message.
+
+macOS lets a browser ask for any site's passkeys only with the
+`com.apple.developer.web-browser.public-key-credential` entitlement. Apple grants it on request:
+the Account Holder of the developer team asks for the "macOS Web Browser Public Key Credential"
+capability with the form linked from
+[Apple's page for the entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential),
+for the app ID `dev.embark.browser`. Once it shows as granted on the app ID, make a new
+provisioning profile (build once in Xcode with the team) and sign with the team:
 
 ```sh
 EMBARK_TEAM=<team id> scripts/sign-team.sh path/to/Embark.app
 ```
 
-It uses the newest macOS profile Xcode has made for the team that includes this Mac; the
-script says how to make one if there is none. Releases are still signed with the self-signed
-identity, so an automatic update replaces a team-signed copy and turns Touch ID passkeys off
-again until you re-sign.
+The script picks a profile that carries the entitlement and says whether passkeys are on. A build
+without it leaves WebAuthn to the engine, as before. With team signing, Chromium's engine can still
+use passkeys saved in Embark and unlocked with Touch ID: they need the keychain group
+`<team>.org.chromium.Chromium.webauthn`, which the script adds.
+`EMBARK_PASSKEYS=1` runs the page side without the entitlement, to test it; macOS then
+turns down the requests. `EMBARK_PASSKEYS=0` turns it off.
+
+Releases are still signed with the self-signed identity, so an automatic update replaces a
+team-signed copy and turns passkeys off again until you re-sign.
 
 ### Releases and updates
 
