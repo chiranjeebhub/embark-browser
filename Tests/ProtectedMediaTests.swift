@@ -3,8 +3,8 @@ import Testing
 
 /// Which pages run on WebKit for copy-protected video.
 struct ProtectedMediaTests {
-    private func needs(_ string: String, chosen: Set<String> = []) -> Bool {
-        ProtectedMedia.needsSystemEngine(URL(string: string)!, chosen: chosen)
+    private func needs(_ string: String, chosen: Set<String> = [], chromiumH264: Bool = false) -> Bool {
+        ProtectedMedia.needsSystemEngine(URL(string: string)!, chosen: chosen, chromiumH264: chromiumH264)
     }
 
     @Test func streamingSitesAndTheirSubdomains() {
@@ -34,6 +34,14 @@ struct ProtectedMediaTests {
         #expect(needs("https://old.reddit.com/r/videos"))
         #expect(needs("https://www.twitch.tv/somechannel"))
         #expect(!needs("https://notx.com"))
+    }
+
+    @Test func codecBuildKeepsH264SitesOnChromium() {
+        #expect(!needs("https://x.com/someone/status/1", chromiumH264: true))
+        #expect(!needs("https://vimeo.com/1", chromiumH264: true))
+        // Copy-protected streaming still needs WebKit's FairPlay, and the user's choice still wins.
+        #expect(needs("https://www.netflix.com/browse", chromiumH264: true))
+        #expect(needs("https://www.reddit.com/r/videos", chosen: ["reddit.com"], chromiumH264: true))
     }
 
     @Test func sitesTheUserMoved() {

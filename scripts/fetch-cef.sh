@@ -5,6 +5,8 @@
 # To use a CEF you built yourself (scripts/build-cef.sh, with H.264) instead of the prebuilt one:
 #   CEF_ARCHIVE=/path/to/cef_binary_..._minimal.tar.bz2 scripts/fetch-cef.sh   # local file
 #   CEF_URL=https://.../cef_binary_..._minimal.tar.bz2 scripts/fetch-cef.sh    # download
+# Add CEF_H264=1 when the archive was built with proprietary codecs, so Embark stops sending
+# H.264-only sites (X, Vimeo, ...) to WebKit. build-cef.sh sets it for you.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,5 +46,8 @@ tar -xjf "$ARCHIVE" -C "$DEST" --strip-components=1
 echo "Building libcef_dll_wrapper"
 cmake -S "$DEST" -B "$DEST/build" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DPROJECT_ARCH="$(uname -m)"
 cmake --build "$DEST/build" --target libcef_dll_wrapper -j "$(sysctl -n hw.ncpu)"
+
+# Marker read by scripts/embed-cef.sh: this CEF plays H.264 and AAC.
+[ "${CEF_H264:-0}" = 1 ] && touch "$DEST/EMBARK_H264"
 
 echo "Done. CEF is in $DEST"
