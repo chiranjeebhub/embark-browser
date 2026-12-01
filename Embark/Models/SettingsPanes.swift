@@ -8,7 +8,7 @@ extension PreferenceKey {
 /// One page of Settings. To add a page, add a case here, its look below, and its view in
 /// `SettingsView.page(_:)`; its rows go in `SettingsSearch.index` so search finds them.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, profiles, passwords, privacy, shortcuts, updates, about
+    case general, appearance, profiles, passwords, autofill, privacy, shortcuts, updates, about
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .profiles: "Profiles"
         case .passwords: "Passwords"
+        case .autofill: "Autofill"
         case .privacy: "Privacy"
         case .shortcuts: "Shortcuts"
         case .updates: "Updates"
@@ -31,6 +32,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appearance: "How the sidebar looks and where it sits."
         case .profiles: "Separate logins, cookies, history and extensions."
         case .passwords: "Logins saved in your Mac’s Keychain."
+        case .autofill: "Addresses and cards, filled into forms for you."
         case .privacy: "Cookies, sign-ins and what sites can use."
         case .shortcuts: "Everything you can do from the keyboard."
         case .updates: "New versions of Embark, checked for and installed by itself."
@@ -44,6 +46,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appearance: "paintpalette.fill"
         case .profiles: "person.2.fill"
         case .passwords: "key.fill"
+        case .autofill: "creditcard.fill"
         case .privacy: "hand.raised.fill"
         case .shortcuts: "command"
         case .updates: "arrow.down"
@@ -58,6 +61,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appearance: [Color(red: 1, green: 0.45, blue: 0.62), Color(red: 0.62, green: 0.32, blue: 0.95)]
         case .profiles: [Color(red: 0.3, green: 0.7, blue: 1), Color(red: 0.2, green: 0.42, blue: 0.95)]
         case .passwords: [Color(red: 0.55, green: 0.6, blue: 0.68), Color(red: 0.32, green: 0.36, blue: 0.44)]
+        case .autofill: [Color(red: 1, green: 0.72, blue: 0.3), Color(red: 0.95, green: 0.48, blue: 0.16)]
         case .privacy: [Color(red: 0.36, green: 0.55, blue: 1), Color(red: 0.25, green: 0.3, blue: 0.85)]
         case .shortcuts: [Color(red: 0.42, green: 0.42, blue: 0.48), Color(red: 0.2, green: 0.2, blue: 0.26)]
         case .updates: [Color(red: 0.35, green: 0.85, blue: 0.5), Color(red: 0.15, green: 0.62, blue: 0.35)]
@@ -95,6 +99,10 @@ enum SettingsSearch {
         Item(pane: .profiles, title: "Extensions", keywords: "chrome web store add-ons plugins"),
         Item(pane: .profiles, title: "Browsing data", keywords: "clear cache cookies history storage"),
         Item(pane: .passwords, title: "Saved passwords", keywords: "logins keychain autofill import export csv"),
+        Item(pane: .autofill, title: "Addresses", keywords: "autofill shipping billing home street postal zip phone email forms"),
+        Item(pane: .autofill, title: "Payment cards", keywords: "autofill credit debit card visa mastercard amex checkout touch id"),
+        Item(pane: .autofill, title: "Offer to save addresses", keywords: "autofill ask save forms"),
+        Item(pane: .autofill, title: "Offer to save cards", keywords: "autofill ask save credit card payment"),
         Item(pane: .privacy, title: "Block ads and trackers", keywords: "adblock ad blocker ads tracking trackers privacy malware"),
         Item(pane: .privacy, title: "Block third-party cookies", keywords: "tracking trackers privacy"),
         Item(pane: .privacy, title: "Start every session signed out", keywords: "clear cookies launch sign out"),

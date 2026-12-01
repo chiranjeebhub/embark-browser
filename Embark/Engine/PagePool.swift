@@ -27,6 +27,8 @@ final class PagePool: BrowserPageDelegate {
     let history = HistoryStore()
     /// Saved passwords, in the Keychain.
     let passwords = PasswordStore()
+    /// Saved addresses and cards, in the Keychain.
+    let autofill = AutofillStore()
     /// Reader mode and translation.
     let tools = PageTools()
     /// Tabs whose page shows a password field.
@@ -35,6 +37,16 @@ final class PagePool: BrowserPageDelegate {
     private(set) var pendingLogins: [BrowserTab.ID: PendingLogin] = [:]
     /// A sign-in started on each tab, saved once it goes through.
     @ObservationIgnored private var loginCandidates: [BrowserTab.ID: (url: URL, login: PendingLogin)] = [:]
+    /// Address and card forms each tab shows now.
+    private(set) var autofillForms: [BrowserTab.ID: AutofillForm] = [:]
+    /// The fields each tab's page shows, recognized or not, so a sent form can be read back.
+    @ObservationIgnored private var autofillFields: [BrowserTab.ID: AutofillForm] = [:]
+    /// The form field each tab's page has focused last, so a fill goes to that part of the page.
+    @ObservationIgnored private var autofillFocus: [BrowserTab.ID: String] = [:]
+    /// "Save address?" or "Save card?" waiting on each tab.
+    private(set) var pendingAutofill: [BrowserTab.ID: PendingAutofill] = [:]
+    /// What a sent form held, offered to save once the page moves on.
+    @ObservationIgnored private var autofillCandidates: [BrowserTab.ID: (url: URL, offers: [PendingAutofill])] = [:]
     /// Each open page's profile and the address last recorded for it.
     @ObservationIgnored private var pageProfiles: [BrowserTab.ID: Profile.ID] = [:]
     @ObservationIgnored private var profilesByTab: [BrowserTab.ID: Profile] = [:]
@@ -169,7 +181,10 @@ final class PagePool: BrowserPageDelegate {
         engine.removeData(for: profile)
         mediaEngine?.removeData(for: profile)
         history.removeProfile(profile.id)
-        if profile.isPrivate != true { passwords.removeProfile(profile.id) }
+        if profile.isPrivate != true {
+            passwords.removeProfile(profile.id)
+            autofill.removeProfile(profile.id)
+        }
     }
 
     func activate(_ store: BrowserStore) {
@@ -269,6 +284,11 @@ final class PagePool: BrowserPageDelegate {
         loginForms.remove(id)
         pendingLogins[id] = nil
         loginCandidates[id] = nil
+        autofillForms[id] = nil
+        autofillFields[id] = nil
+        autofillFocus[id] = nil
+        pendingAutofill[id] = nil
+        autofillCandidates[id] = nil
         recordedURLs[id] = nil
         liveTitles[id] = nil
         liveURLs[id] = nil
@@ -352,6 +372,7 @@ final class PagePool: BrowserPageDelegate {
             if loginForms.contains(id) { loginForms.remove(id) }
             if unsupportedVideoTabs.contains(id) { unsupportedVideoTabs.remove(id) }
             if let candidate = loginCandidates[id], candidate.url != url { offerToSave(id) }
+            if let candidate = autofillCandidates[id], candidate.url != url { offerToSaveAutofill(id) }
         }
         store?.updateTab(id, title: title, url: url)
         if let url { tools.page(id, didChangeURL: url) }
@@ -483,8 +504,12 @@ final class PagePool: BrowserPageDelegate {
     // MARK: Passwords
 
     func page(_ page: BrowserPage, didPostLoginMessage message: String) {
-        guard let id = tabIDs[ObjectIdentifier(page)], !privatePages.contains(id),
-              let message = LoginMessage.parse(message) else { return }
+        guard let id = tabIDs[ObjectIdentifier(page)], !privatePages.contains(id) else { return }
+        if let message = AutofillMessage.parse(message) {
+            receivedAutofill(message, from: id)
+            return
+        }
+        guard let message = LoginMessage.parse(message) else { return }
         switch message {
         case .form:
             if !loginForms.contains(id) { loginForms.insert(id) }
@@ -527,6 +552,103 @@ final class PagePool: BrowserPageDelegate {
         guard let page = pages[id], LoginHost.of(liveURLs[id]) == login.host, pageProfiles[id] == login.profileID,
               let password = passwords.password(for: login) else { return }
         page.fillLogin(username: login.username, password: password)
+    }
+
+    // MARK: Addresses and cards
+
+    private func receivedAutofill(_ message: AutofillMessage, from id: BrowserTab.ID) {
+        switch message {
+        case .fields(let infos):
+            let form = AutofillForm(infos)
+            autofillFields[id] = form
+            let shown: AutofillForm? = form.isEmpty ? nil : form
+            if autofillForms[id] != shown { autofillForms[id] = shown }
+            // A one-page checkout swaps its form out once it's sent.
+            if let candidate = autofillCandidates[id], form.isEmpty || candidate.url != liveURLs[id] { offerToSaveAutofill(id) }
+        case .focused(let field):
+            autofillFocus[id] = field
+        case .submitted(let values):
+            guard let form = autofillFields[id], let profileID = pageProfiles[id],
+                  let url = liveURLs[id] ?? store?.selectedTab?.url else { return }
+            let entered = form.entered(values, profileID: profileID)
+            var offers: [PendingAutofill] = []
+            // Cards only from secure pages, as Chrome and Safari do.
+            if let card = entered.card, autofill.offersToSaveCards, url.scheme == "https" {
+                if let saved = autofill.savedCard(number: card.number, profileID: profileID) {
+                    var updated = saved
+                    if let month = card.card.expMonth, let year = card.card.expYear { updated.expMonth = month; updated.expYear = year }
+                    if !card.card.cardholder.isEmpty { updated.cardholder = card.card.cardholder }
+                    if updated != saved { offers.append(.card(updated, number: card.number, isUpdate: true)) }
+                } else {
+                    offers.append(.card(card.card, number: card.number, isUpdate: false))
+                }
+            }
+            if let address = entered.address, autofill.offersToSaveAddresses {
+                if let saved = autofill.savedAddress(matching: address) {
+                    let merged = saved.merging(address)
+                    if merged != saved { offers.append(.address(merged, isUpdate: true)) }
+                } else {
+                    offers.append(.address(address, isUpdate: false))
+                }
+            }
+            autofillCandidates[id] = offers.isEmpty ? nil : (url, offers)
+        }
+    }
+
+    /// Shows "Save card?" or "Save address?" for what the tab's form sent; the other one, if
+    /// there are both, comes after.
+    private func offerToSaveAutofill(_ id: BrowserTab.ID) {
+        guard var candidate = autofillCandidates[id], !candidate.offers.isEmpty, pendingAutofill[id] == nil else { return }
+        pendingAutofill[id] = candidate.offers.removeFirst()
+        // The rest comes after this one is answered.
+        autofillCandidates[id] = candidate.offers.isEmpty ? nil : (candidate.url, candidate.offers)
+    }
+
+    func answerSaveAutofill(for id: BrowserTab.ID, save: Bool) {
+        guard let pending = pendingAutofill.removeValue(forKey: id) else { return }
+        if save {
+            switch pending {
+            case .address(let address, _): autofill.save(address)
+            case .card(let card, let number, _): autofill.save(card, number: number)
+            }
+        }
+        if let rest = autofillCandidates.removeValue(forKey: id), !rest.offers.isEmpty {
+            pendingAutofill[id] = rest.offers.first
+            if rest.offers.count > 1 { autofillCandidates[id] = (rest.url, Array(rest.offers.dropFirst())) }
+        }
+    }
+
+    /// Saved addresses for the tab's profile, when its page shows an address form.
+    func addressChoices(for id: BrowserTab.ID) -> [AutofillAddress] {
+        guard autofillForms[id]?.hasAddress == true, let profileID = pageProfiles[id] else { return [] }
+        return autofill.addresses(for: profileID)
+    }
+
+    /// Saved cards for the tab's profile, when its page shows a card form. Expired ones last.
+    func cardChoices(for id: BrowserTab.ID) -> [AutofillCard] {
+        guard autofillForms[id]?.hasCard == true, liveURLs[id]?.scheme == "https", let profileID = pageProfiles[id] else { return [] }
+        return autofill.cards(for: profileID).sorted { !$0.isExpired() && $1.isExpired() }
+    }
+
+    func fill(_ address: AutofillAddress, in id: BrowserTab.ID) {
+        guard let page = pages[id], pageProfiles[id] == address.profileID, let form = autofillForms[id] else { return }
+        let values = form.values(for: address, focused: autofillFocus[id])
+        guard !values.isEmpty else { return }
+        page.evaluate(AutofillScript.fillCall(values)) { _ in }
+    }
+
+    /// Fills the card after Touch ID or the Mac's password, as Safari and Chrome ask for.
+    /// The page must still be the secure page it was when the card was picked: the tab can
+    /// navigate while Touch ID is up.
+    func fill(_ card: AutofillCard, in id: BrowserTab.ID) async {
+        guard pageProfiles[id] == card.profileID, let picked = liveURLs[id], picked.scheme == "https", let page = pages[id],
+              await PasswordStore.authenticate(reason: "fill in your \(card.brand.title) card ending in \(card.last4)"),
+              let now = liveURLs[id], now.scheme == "https", now.host() == picked.host(), pages[id] === page,
+              pageProfiles[id] == card.profileID, let form = autofillForms[id],
+              let number = autofill.number(for: card) else { return }
+        let values = form.values(for: card, number: number, focused: autofillFocus[id])
+        guard !values.isEmpty else { return }
+        page.evaluate(AutofillScript.fillCall(values)) { _ in }
     }
 
     func reloadCrashedTab(_ id: BrowserTab.ID) {
