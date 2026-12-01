@@ -614,6 +614,16 @@ enum AutofillScript {
             send({ kind: 'af-fields', fields: list });
           };
           const later = () => { if (!timer) timer = setTimeout(scan, 500); };
+          // Rescans only when form fields come or go: busy pages change their DOM constantly,
+          // and a scan reads layout for every field.
+          const fieldSelector = 'input, select, textarea';
+          const hasField = (node) => node.nodeType === 1 && (node.matches(fieldSelector) || node.querySelector(fieldSelector) !== null);
+          const changed = (records) => {
+            if (timer) return;
+            for (const r of records) {
+              if ([...r.addedNodes].some(hasField) || [...r.removedNodes].some(hasField)) { later(); return; }
+            }
+          };
           const capture = () => {
             const values = {};
             for (const el of document.querySelectorAll('[data-embark-af]')) {
@@ -626,6 +636,8 @@ enum AutofillScript {
             send({ kind: 'af-submit', values });
           };
           document.addEventListener('focusin', (e) => {
+            // A field that was hidden at the last scan (shown by a class or style change).
+            if (e.target && e.target.matches && e.target.matches(fieldSelector) && !e.target.dataset.embarkAf) scan();
             const id = e.target && e.target.dataset && e.target.dataset.embarkAf;
             if (id && id !== focused) { focused = id; send({ kind: 'af-focus', id }); }
           }, true);
@@ -636,7 +648,7 @@ enum AutofillScript {
           document.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && e.target.tagName === 'INPUT') capture();
           }, true);
-          new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+          new MutationObserver(changed).observe(document.documentElement, { childList: true, subtree: true });
           scan();
         })();
         """
