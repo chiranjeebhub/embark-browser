@@ -182,13 +182,16 @@ private struct AddressPill: View {
     @State private var justCopied = false
     @State private var showsPageInfo = false
     @State private var showsSiteSettings = false
+    /// Share and Copy URL show while the pointer is over the pill, so the site's name has
+    /// room the rest of the time (as in Arc).
+    @State private var isHovering = false
 
     var body: some View {
         let url = tab?.url
         HStack(spacing: 6) {
             HStack(spacing: 7) {
                 if let url {
-                    Text(url.host() ?? url.absoluteString).lineLimit(1)
+                    Text(Self.displayHost(url)).lineLimit(1).truncationMode(.middle)
                 } else {
                     Image(systemName: "magnifyingglass").font(.system(size: 12))
                     Text("Search or Enter URL…").lineLimit(1)
@@ -205,14 +208,16 @@ private struct AddressPill: View {
             if let tab, url != nil {
                 PageActionButtons(tabID: tab.id)
             }
-            if let url {
+            if let url, isHovering || justCopied {
                 ShareButton(url: url)
+                    .transition(.opacity)
                 if justCopied {
                     Text("Copied").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                         .transition(.opacity)
                 } else {
                     Button { copy(url) } label: { Image(systemName: "link").font(.system(size: 13)) }
-                        .help("Copy URL")
+                        .help("Copy URL (⇧⌘C)")
+                        .transition(.opacity)
                 }
             }
             if let profile, pool.supportsExtensions {
@@ -241,7 +246,14 @@ private struct AddressPill: View {
         .opacity(store.isEditingAddress ? 0 : 1)
         .background(RoundedRectangle(cornerRadius: 9.5).fill(colorScheme == .dark ? .white.opacity(0.11) : .black.opacity(0.05)))
         .anchorPreference(key: AddressPillBoundsKey.self, value: .bounds) { $0 }
+        .onHover { hovering in withAnimation(.snappy(duration: 0.18)) { isHovering = hovering } }
         .animation(.snappy(duration: 0.15), value: justCopied)
+    }
+
+    /// The site as people say it: "github.com", not "www.github.com".
+    static func displayHost(_ url: URL) -> String {
+        guard let host = url.host(), !host.isEmpty else { return url.absoluteString }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     private func copy(_ url: URL) {
@@ -252,6 +264,14 @@ private struct AddressPill: View {
             try? await Task.sleep(for: .seconds(1.2))
             justCopied = false
         }
+    }
+}
+
+extension Color {
+    /// The glass tint behind the selected tab: bright on light themes, and on dark ones just
+    /// enough to lift the row, so white titles stay readable.
+    static func selectedRow(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .white.opacity(0.16) : .white.opacity(0.4)
     }
 }
 
@@ -427,7 +447,7 @@ private struct FavoritesGrid: View {
         .frame(minHeight: favorites.isEmpty ? Self.tileHeight : nil, alignment: .top)
         .overlay {
             if favorites.isEmpty && placeholder == nil {
-                Text("Drag a tab here to pin it").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Drag a tab here to pin it").font(.system(size: 12)).foregroundStyle(.primary.opacity(0.6))
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -1045,6 +1065,7 @@ private struct TabRow: View {
     let onMarkedUsed: () -> Void
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
     var body: some View {
@@ -1067,7 +1088,7 @@ private struct TabRow: View {
         .background {
             if isSelected {
                 Color.clear
-                    .glassEffect(.regular.tint(.white.opacity(0.4)), in: .rect(cornerRadius: 10))
+                    .glassEffect(.regular.tint(.selectedRow(colorScheme)), in: .rect(cornerRadius: 10))
                     .glassEffectID("selected-tab", in: namespace)
             } else if isMarked {
                 RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.14))
@@ -1136,6 +1157,7 @@ private struct SplitRow: View {
     let namespace: Namespace.ID
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1157,10 +1179,8 @@ private struct SplitRow: View {
         .background {
             if isSelected {
                 Color.clear
-                    .glassEffect(.regular.tint(.white.opacity(0.4)), in: .rect(cornerRadius: 10))
+                    .glassEffect(.regular.tint(.selectedRow(colorScheme)), in: .rect(cornerRadius: 10))
                     .glassEffectID("selected-tab", in: namespace)
-            } else {
-                RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.06))
             }
         }
         .contentShape(.rect)
@@ -1187,9 +1207,16 @@ private struct BottomBar: View {
     @State private var showsNewMenu = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            DownloadsButton()
-            Spacer(minLength: 8)
+        // The spaces sit on the sidebar's center line whatever the buttons on either side
+        // measure (the downloads button is wider while it shows progress).
+        ZStack {
+            HStack(spacing: 0) {
+                DownloadsButton()
+                Spacer(minLength: 8)
+                Button { showsNewMenu = true } label: { Image(systemName: "plus").font(.system(size: 16)) }
+                    .help("New")
+                    .popover(isPresented: $showsNewMenu, arrowEdge: .top) { NewMenu(isPresented: $showsNewMenu) }
+            }
             HStack(spacing: 8) {
                 // The active marker moves across during a swipe.
                 let progress = store.swipeProgress
@@ -1200,10 +1227,7 @@ private struct BottomBar: View {
                                    : space.id == neighbor ? abs(progress) : 0)
                 }
             }
-            Spacer(minLength: 8)
-            Button { showsNewMenu = true } label: { Image(systemName: "plus").font(.system(size: 16)) }
-                .help("New")
-                .popover(isPresented: $showsNewMenu, arrowEdge: .top) { NewMenu(isPresented: $showsNewMenu) }
+            .padding(.horizontal, 40)
         }
         .buttonStyle(SidebarIconButtonStyle())
         .frame(height: 38)
@@ -1342,10 +1366,12 @@ struct FaviconView: View {
             if let image = FaviconCache.shared.image(for: url) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
+                // Until the site's own icon arrives: its first letter on a color of its own, so
+                // sites without icons still look deliberate and tell apart at a glance.
                 RoundedRectangle(cornerRadius: size * 0.25)
-                    .fill(.quaternary)
+                    .fill(monogramColor.gradient)
                     .overlay {
-                        Text(letter).font(.system(size: size * 0.55, weight: .semibold)).foregroundStyle(.secondary)
+                        Text(letter).font(.system(size: size * 0.6, weight: .bold, design: .rounded)).foregroundStyle(.white)
                     }
             }
         }
@@ -1353,8 +1379,13 @@ struct FaviconView: View {
         .clipShape(.rect(cornerRadius: size * 0.25))
     }
 
-    private var letter: String {
-        let host = (url.host() ?? "").replacingOccurrences(of: "www.", with: "")
-        return host.first.map { String($0).uppercased() } ?? ""
+    private var host: String { (url.host() ?? "").replacingOccurrences(of: "www.", with: "") }
+
+    private var letter: String { host.first.map { String($0).uppercased() } ?? "" }
+
+    /// The same color for a site every time (Swift's own hashes change between launches).
+    private var monogramColor: Color {
+        let hash = host.unicodeScalars.reduce(UInt32(5381)) { ($0 &<< 5) &+ $0 &+ $1.value }
+        return Color(hue: Double(hash % 360) / 360, saturation: 0.45, brightness: 0.78)
     }
 }

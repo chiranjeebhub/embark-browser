@@ -45,6 +45,8 @@ struct PageInfoPopover: View {
         }
         .frame(width: 320)
         .padding(.vertical, 10)
+        // Solid enough that the sidebar's rows don't show through the text.
+        .presentationBackground(.thickMaterial)
         .onAppear(perform: load)
         .animation(.snappy(duration: 0.2), value: screen)
     }

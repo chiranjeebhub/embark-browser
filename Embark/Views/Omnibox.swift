@@ -119,7 +119,7 @@ struct OmniboxRow: View {
                 .frame(width: compact ? 22 : 30, height: compact ? 22 : 30)
                 .background {
                     RoundedRectangle(cornerRadius: compact ? 6 : 8, style: .continuous)
-                        .fill(isHighlighted ? AnyShapeStyle(.white.opacity(0.22)) : AnyShapeStyle(.primary.opacity(0.06)))
+                        .fill(tileFill)
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -137,7 +137,7 @@ struct OmniboxRow: View {
             if !compact {
                 Text(detail)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isHighlighted ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(isHighlighted ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
                 if isHighlighted {
                     Image(systemName: "return")
                         .font(.system(size: 10, weight: .bold))
@@ -155,6 +155,20 @@ struct OmniboxRow: View {
             }
         }
         .contentShape(.rect)
+    }
+
+    /// Site icons are drawn for white, so on the highlighted (accent) row their tile turns
+    /// near-white; symbol glyphs keep a faint tile since they're drawn in white there.
+    private var tileFill: AnyShapeStyle {
+        guard isHighlighted else { return AnyShapeStyle(.primary.opacity(0.06)) }
+        return showsFavicon ? AnyShapeStyle(.white.opacity(0.92)) : AnyShapeStyle(.white.opacity(0.22))
+    }
+
+    private var showsFavicon: Bool {
+        switch result {
+        case .tab, .favorite, .history: true
+        case .action, .go, .search, .suggestion: false
+        }
     }
 
     private var isSearch: Bool {

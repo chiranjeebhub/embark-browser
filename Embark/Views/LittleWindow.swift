@@ -54,6 +54,8 @@ struct LittleWindow: View {
             }
         }
         .background { ThemeBackground(theme: theme).ignoresSafeArea() }
+        // Text and buttons follow the space's light or dark theme, as in the browser window.
+        .preferredColorScheme(theme.appearance == .dark ? .dark : theme.appearance == .light ? .light : nil)
         .ignoresSafeArea(.container, edges: .top)
         .navigationTitle(live.title ?? item.tab.title)
         .onDisappear {
