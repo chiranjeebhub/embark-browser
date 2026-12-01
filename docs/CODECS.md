@@ -10,7 +10,8 @@ Widevine, which Google licenses per browser.
 Pages that need H.264 run on macOS's WebKit instead, which has Apple's codecs (and FairPlay
 for the streaming sites). `Models/ProtectedMedia.swift` lists the sites that go there
 automatically: copy-protected streaming sites, and video sites that serve only H.264 (X,
-Instagram, Reddit, Twitch, Vimeo, TikTok).
+Instagram, Reddit, Twitch, Vimeo, TikTok). In a codec build (below) the H.264 sites stay on
+Chromium; only the copy-protected ones still go to WebKit.
 
 On any other site, the media script (`Models/Media.swift`) watches for video that fails for
 lack of H.264: a media element that errors on an MP4 or HLS source, a `MediaSource` that
@@ -38,16 +39,24 @@ What it needs:
 
 | | |
 |---|---|
-| Disk | about 120 GB free (shallow Chromium checkout plus one Release build) |
-| RAM | 16 GB minimum, 32 GB+ is much faster |
+| Disk | about 150 GB free: 34 GB checkout, ~80 GB build output, and ~40 GB of temporary files plus swap during the final link |
+| RAM | 16 GB minimum, 32 GB+ is much faster; with 24 GB the final link swaps 20-30 GB to disk |
 | Time | roughly 4-10 hours on Apple silicon, longer on Intel |
-| Tools | full Xcode selected with `xcode-select`, python3, git, cmake |
+| Tools | full Xcode selected with `xcode-select`, python3, git, git-lfs, cmake |
 
 It keeps the Mac awake with `caffeinate`. If it stops part way, run it again: the checkout and
 build output in `~/cef-build` (or `CEF_WORK_DIR`) are reused. `CEF_NO_UPDATE=1` rebuilds without
 fetching anything. The built archive stays in
-`~/cef-build/chromium/src/cef/binary_distrib/embark/`, so `CEF_ARCHIVE=<that file>
-scripts/fetch-cef.sh` reinstalls it without rebuilding. `CEF_URL=<url>` does the same from a
+`~/cef-build/chromium/src/cef/binary_distrib/embark_minimal.tar.bz2`, so
+`CEF_ARCHIVE=<that file> CEF_H264=1 scripts/fetch-cef.sh` reinstalls it without rebuilding.
+`CEF_H264=1` leaves a marker (`Vendor/cef/EMBARK_H264`) that the Xcode build copies into the
+app, which keeps H.264-only sites on Chromium.
+
+Build notes from a 24 GB, 460 GB MacBook Pro: the full parallel build can starve the window
+server until macOS reboots, so cap jobs if the Mac becomes unresponsive. The final link of the
+framework is the peak; if it runs out of disk, the build tool can lose track of finished work
+and redo hours of compiling, so keep space free and avoid changing `GN_DEFINES` mid-build (that
+also forces a large rebuild). `CEF_URL=<url>` does the same from a
 download, for example a GitHub release asset.
 
 To check it worked, open an `.mp4` H.264 file in Embark, or run

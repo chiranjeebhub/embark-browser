@@ -21,10 +21,16 @@ enum ProtectedMedia {
     /// Amazon's video lives under paths of amazon.com and its country sites.
     private static let amazonVideoPaths = ["/gp/video", "/Amazon-Video"]
 
+    /// True when the bundled Chromium was built with proprietary codecs (scripts/build-cef.sh),
+    /// so it plays H.264 itself. scripts/embed-cef.sh puts the marker in the app's resources.
+    static let chromiumPlaysH264 = Bundle.main.url(forResource: "EMBARK_H264", withExtension: nil) != nil
+
     /// `chosen` are sites the user moved to WebKit themselves ("Play in Safari Engine").
-    static func needsSystemEngine(_ url: URL, chosen: Set<String> = []) -> Bool {
+    /// `chromiumH264` keeps H.264-only video sites on Chromium when it can play them.
+    static func needsSystemEngine(_ url: URL, chosen: Set<String> = [], chromiumH264: Bool = chromiumPlaysH264) -> Bool {
         guard let host = webHost(url) else { return false }
-        if [hosts, h264Hosts, chosen].contains(where: { matches(host, $0) }) { return true }
+        let sets = chromiumH264 ? [hosts, chosen] : [hosts, h264Hosts, chosen]
+        if sets.contains(where: { matches(host, $0) }) { return true }
         let labels = host.split(separator: ".")
         if let amazon = labels.firstIndex(of: "amazon"), amazon < labels.count - 1 {
             return amazonVideoPaths.contains { url.path().hasPrefix($0) }
