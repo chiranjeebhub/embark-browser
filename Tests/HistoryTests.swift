@@ -52,6 +52,18 @@ struct HistoryTests {
         #expect(history.search("nothing", now: now).isEmpty)
     }
 
+    @Test func narrowingAnEarlierSearchFindsTheSamePages() {
+        var history = History()
+        for (i, site) in ["github.com", "gitlab.com", "git-scm.com", "example.com"].enumerated() {
+            history.recordVisit(to: url("https://\(site)/\(i)"), title: "Page \(i)", profileID: work)
+        }
+        let typedSoFar = history.matches("git", profileID: work)
+        #expect(typedSoFar.count == 3)
+        let narrowed = history.matches("gith", profileID: work, among: typedSoFar)
+        #expect(narrowed.map(\.id) == history.matches("gith", profileID: work).map(\.id))
+        #expect(History.rank(narrowed, for: "gith", limit: 10).first?.url.host() == "github.com")
+    }
+
     @Test func clearingSinceADateKeepsOlderVisits() {
         var history = History()
         let now = Date.now

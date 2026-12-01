@@ -62,7 +62,7 @@ struct BrowserWindow: View {
                     }
                 }
                 .clipShape(.rect(cornerRadius: isPageFullscreen ? 0 : 12))
-                .shadow(color: .black.opacity(isPageFullscreen ? 0 : 0.12), radius: 12, y: 4)
+                .cardShadow(cornerRadius: isPageFullscreen ? 0 : 12, color: .black.opacity(isPageFullscreen ? 0 : 0.12), radius: 12, y: 4)
                 // With the sidebar on the right, the traffic lights get a strip above the page.
                 .padding(.top, isPageFullscreen ? 0 : (onRight ? Self.titleStripHeight : 8))
                 .padding(.bottom, isPageFullscreen ? 0 : 8)
@@ -95,6 +95,10 @@ struct BrowserWindow: View {
         .animation(.smooth(duration: 0.35), value: store.selectedSpaceID)
         .animation(.snappy(duration: 0.2), value: store.isCommandBarOpen)
         .task { await sleepIdleTabs() }
+        .onChange(of: pool.memoryPressureEvents) {
+            // macOS is short of memory: tabs sleep after a few minutes instead of half an hour.
+            pool.sleepIdle(spaces: store.spaces, visible: visibleTabIDs, idle: pool.isMemoryCritical ? 60 : 5 * 60)
+        }
         .onAppear(perform: installSidebarShortcut)
         .onAppear { Perf.reach(.windowShown) }
         .onDisappear { sidebarShortcut.map(NSEvent.removeMonitor); sidebarShortcut = nil }
