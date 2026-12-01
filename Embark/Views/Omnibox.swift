@@ -206,7 +206,9 @@ struct OmniboxRow: View {
         case .favorite(let fav): Self.displayAddress(fav.url)
         case .history(let entry): Self.displayAddress(entry.url)
         case .action, .go: nil
-        case .search, .suggestion: SearchEngine.current().title
+        // Only the typed search names the engine; repeating it under every suggestion is noise.
+        case .search: SearchEngine.current().title
+        case .suggestion: nil
         }
     }
 

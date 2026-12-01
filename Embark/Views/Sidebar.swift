@@ -245,6 +245,7 @@ private struct AddressPill: View {
         .frame(height: 34)
         .opacity(store.isEditingAddress ? 0 : 1)
         .background(RoundedRectangle(cornerRadius: 9.5).fill(colorScheme == .dark ? .white.opacity(0.11) : .black.opacity(0.05)))
+        .background(ShareAnchor())
         .anchorPreference(key: AddressPillBoundsKey.self, value: .bounds) { $0 }
         .onHover { hovering in withAnimation(.snappy(duration: 0.18)) { isHovering = hovering } }
         .animation(.snappy(duration: 0.15), value: justCopied)
@@ -447,7 +448,7 @@ private struct FavoritesGrid: View {
         .frame(minHeight: favorites.isEmpty ? Self.tileHeight : nil, alignment: .top)
         .overlay {
             if favorites.isEmpty && placeholder == nil {
-                Text("Drag a tab here to pin it").font(.system(size: 12)).foregroundStyle(.primary.opacity(0.6))
+                Text("Drag a tab here to pin it").font(.system(size: 12, weight: .medium)).foregroundStyle(.primary.opacity(0.75))
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
