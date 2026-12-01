@@ -131,6 +131,15 @@ typedef NS_ENUM(NSInteger, EMBDownloadState) {
 /// Forgets a site's saved setting for a permission, so it asks again.
 + (void)resetPermission:(EMBSitePermission)permission origin:(NSString *)origin profileDirectory:(NSURL *)directory
     NS_SWIFT_NAME(resetPermission(_:origin:profileDirectory:));
+
+/// Ads and trackers. `list` has one domain per line (subdomains included, `#` starts a comment).
+/// Requests a page makes to another site on the list are cancelled. Returns how many domains
+/// the list has. Safe to call from any thread; the parsing is the slow part.
++ (NSInteger)setContentBlockList:(NSData *)list;
+/// Turns blocking on or off without dropping the list.
++ (void)setBlocksContent:(BOOL)block;
+/// Hosts such as "cnn.com" whose pages, and their subdomains' pages, load everything.
++ (void)setContentBlockingAllowedSites:(NSArray<NSString *> *)sites;
 @end
 
 /// One Chromium browser (tab). `profileDirectory` keeps its cookies and logins apart.
@@ -189,6 +198,8 @@ typedef NS_ENUM(NSInteger, EMBDownloadState) {
 - (void)countCookies:(void (^)(NSInteger count))completion;
 /// Deletes the site's cookies (its whole registrable domain) and the origin's storage.
 - (void)clearSiteData:(void (^)(void))completion;
+/// Ad and tracker requests blocked since the current page started loading.
+@property (nonatomic, readonly) NSInteger blockedRequestCount;
 @end
 
 NS_ASSUME_NONNULL_END

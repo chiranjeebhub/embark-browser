@@ -103,6 +103,7 @@ enum SettingsSearch {
         Item(pane: .autofill, title: "Payment cards", keywords: "autofill credit debit card visa mastercard amex checkout touch id"),
         Item(pane: .autofill, title: "Offer to save addresses", keywords: "autofill ask save forms"),
         Item(pane: .autofill, title: "Offer to save cards", keywords: "autofill ask save credit card payment"),
+        Item(pane: .privacy, title: "Block ads and trackers", keywords: "adblock ad blocker ads tracking trackers privacy malware"),
         Item(pane: .privacy, title: "Block third-party cookies", keywords: "tracking trackers privacy"),
         Item(pane: .privacy, title: "Start every session signed out", keywords: "clear cookies launch sign out"),
         Item(pane: .privacy, title: "Site permissions", keywords: "camera microphone notifications location sound allow block"),

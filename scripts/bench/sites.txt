@@ -1,0 +1,21 @@
+# Sites opened for the memory test, one tab each. A mix of everyday sites.
+https://www.google.com/search?q=weather
+https://mail.google.com/
+https://www.youtube.com/
+https://en.wikipedia.org/wiki/Web_browser
+https://github.com/chromium/chromium
+https://www.reddit.com/r/macapps/
+https://news.ycombinator.com/
+https://www.nytimes.com/
+https://www.bbc.com/news
+https://www.amazon.com/
+https://docs.google.com/document/
+https://www.figma.com/
+https://www.notion.so/
+https://stackoverflow.com/questions
+https://www.apple.com/macbook-pro/
+https://www.theverge.com/
+https://www.espn.com/
+https://www.linkedin.com/
+https://maps.google.com/
+https://www.imdb.com/

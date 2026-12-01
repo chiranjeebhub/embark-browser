@@ -57,6 +57,9 @@ protocol BrowserPage: AnyObject {
     var delegate: BrowserPageDelegate? { get set }
     var canGoBack: Bool { get }
     var canGoForward: Bool { get }
+    /// Whether the engine's view does two-finger swipe for Back and Forward itself. Without it
+    /// PageSwipeTracker does it.
+    var hasNativeSwipeNavigation: Bool { get }
     func load(_ url: URL)
     func goBack()
     func goForward()
@@ -77,6 +80,8 @@ protocol BrowserPage: AnyObject {
     func countCookies(_ completion: @escaping (Int) -> Void)
     /// Deletes the site's cookies and storage.
     func clearSiteData(_ completion: @escaping () -> Void)
+    /// Ad and tracker requests blocked on the current page (see ContentBlocker).
+    var blockedRequestCount: Int { get }
 
     /// Highlights matches of `text`; results come back through the delegate.
     func find(_ text: String, forward: Bool, findNext: Bool)
@@ -99,6 +104,7 @@ protocol BrowserPage: AnyObject {
 }
 
 extension BrowserPage {
+    var hasNativeSwipeNavigation: Bool { false }
     var security: PageSecurity { PageSecurity(isSecure: false, hasCertificateError: false, certificate: nil) }
     func permission(_ permission: SitePermission) -> PermissionValue { .default }
     func defaultPermission(_ permission: SitePermission) -> PermissionValue { .default }
@@ -107,6 +113,7 @@ extension BrowserPage {
     func setTabMuted(_ muted: Bool) { setAudioMuted(muted) }
     func countCookies(_ completion: @escaping (Int) -> Void) { completion(0) }
     func clearSiteData(_ completion: @escaping () -> Void) { completion() }
+    var blockedRequestCount: Int { 0 }
     func find(_ text: String, forward: Bool, findNext: Bool) {}
     func stopFinding() {}
     func exitFullscreen() {}
