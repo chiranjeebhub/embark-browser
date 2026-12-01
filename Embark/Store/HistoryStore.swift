@@ -8,6 +8,9 @@ import Observation
 final class HistoryStore {
     private(set) var history = History()
     @ObservationIgnored private var saveGeneration = 0
+    /// Bumped by every change, so a search is only narrowed from one made on the same history.
+    @ObservationIgnored private var changeCount = 0
+    @ObservationIgnored private var lastSearch: (key: String, profileID: Profile.ID?, changeCount: Int, matches: [HistoryEntry])?
     @ObservationIgnored private let fileURL: URL
     /// Until the saved file is read, nothing is written over it.
     @ObservationIgnored private var isLoaded = false
@@ -35,6 +38,7 @@ final class HistoryStore {
                 merged.recordVisit(to: entry.url, title: entry.title, profileID: entry.profileID, at: entry.lastVisited)
             }
             history = merged
+            changeCount += 1
         }
         isLoaded = true
         if savesWhenLoaded { save() }
@@ -44,29 +48,44 @@ final class HistoryStore {
 
     func recordVisit(to url: URL, title: String?, profileID: Profile.ID) {
         history.recordVisit(to: url, title: title, profileID: profileID)
+        changeCount += 1
         save()
     }
 
     func updateTitle(_ title: String, for url: URL, profileID: Profile.ID) {
-        if history.updateTitle(title, for: url, profileID: profileID) { save() }
+        if history.updateTitle(title, for: url, profileID: profileID) {
+            changeCount += 1
+            save()
+        }
     }
 
     func search(_ query: String, profileID: Profile.ID? = nil, limit: Int = 50) -> [HistoryEntry] {
-        history.search(query, profileID: profileID, limit: limit)
+        // Typing narrows the last search instead of going through all 20,000 pages again.
+        let key = query.lowercased()
+        let among = lastSearch.flatMap { last in
+            last.changeCount == changeCount && last.profileID == profileID && !last.key.isEmpty && key.hasPrefix(last.key)
+                ? last.matches : nil
+        }
+        let matches = history.matches(query, profileID: profileID, among: among)
+        lastSearch = (key, profileID, changeCount, matches)
+        return History.rank(matches, for: query, limit: limit)
     }
 
     func remove(_ ids: Set<HistoryEntry.ID>) {
         history.remove(ids)
+        changeCount += 1
         save()
     }
 
     func clear(since date: Date? = nil, profileID: Profile.ID? = nil) {
         history.clear(since: date, profileID: profileID)
+        changeCount += 1
         save()
     }
 
     func removeProfile(_ profileID: Profile.ID) {
         history.removeProfile(profileID)
+        changeCount += 1
         save()
     }
 

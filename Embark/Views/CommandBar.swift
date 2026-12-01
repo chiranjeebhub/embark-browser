@@ -130,7 +130,7 @@ struct CommandBar: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.28), radius: 40, y: 18)
+        .cardShadow(cornerRadius: 22, style: .continuous, color: .black.opacity(0.28), radius: 40, y: 18)
         .animation(.snappy(duration: 0.18), value: results.map(\.id))
     }
 

@@ -87,11 +87,32 @@ enum LoginScript {
             }
             return found;
           };
-          let reported = false, pending = false, last = '';
+          let reported = false, pending = false, last = '', queued = false;
           const check = () => {
-            const shown = passwords().length > 0;
+            queued = false;
+            // Once the form is reported, only a submitted sign-in needs watching.
+            if (reported && !pending) return;
+            // Most pages have no password field; finding none needs no layout.
+            const shown = document.querySelector('input[type=password]') !== null && passwords().length > 0;
             if (shown && !reported) { reported = true; send({ kind: 'form' }); }
             if (!shown && pending) { pending = false; send({ kind: 'gone' }); }
+          };
+          // Pages change their DOM many times a second. Checking reads layout, so it runs at
+          // most once per idle moment instead of on every change.
+          const later = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 250 }) : (f) => setTimeout(f, 100);
+          const scheduleCheck = () => { if (queued) return; queued = true; later(check); };
+          // Only changes that add, remove, show or hide a password field matter.
+          const hasPassword = (node) => node.nodeType === 1 &&
+            (node.matches('input[type=password]') || node.querySelector('input[type=password]') !== null);
+          const changed = (records) => {
+            if (queued || (reported && !pending)) return;
+            for (const r of records) {
+              if (r.type === 'attributes' ? hasPassword(r.target)
+                  : [...r.addedNodes].some(hasPassword) || [...r.removedNodes].some(hasPassword)) {
+                scheduleCheck();
+                return;
+              }
+            }
           };
           const capture = () => {
             const filled = passwords().filter((p) => p.value);
@@ -112,7 +133,7 @@ enum LoginScript {
           document.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && e.target.tagName === 'INPUT') capture();
           }, true);
-          new MutationObserver(check).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+          new MutationObserver(changed).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
           check();
           window.__embarkFill = (username, password) => {
             const pw = passwords()[0];

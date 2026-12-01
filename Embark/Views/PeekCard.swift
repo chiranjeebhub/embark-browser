@@ -39,7 +39,7 @@ struct PeekCard: View {
             }
             .clipShape(.rect(cornerRadius: 12))
             .background(RoundedRectangle(cornerRadius: 12).fill(.background))
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 8)
+            .cardShadow(cornerRadius: 12, color: .black.opacity(0.3), radius: 24, y: 8)
             .padding(.horizontal, 48)
             .padding(.vertical, 28)
         }

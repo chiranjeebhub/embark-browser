@@ -127,10 +127,28 @@ extension ContentBlocking {
       const isSpacer = (el) => el && !hidden.has(el) && el.children.length === 0 && !el.textContent.trim() &&
         !/^(IMG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|BUTTON|HR|BR|SVG)$/i.test(el.tagName) && el.getBoundingClientRect().height > 20;
 
-      const sweep = () => {
-        const candidates = new Set(document.querySelectorAll(marked));
-        for (const el of document.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
-        for (let el of candidates) {
+      // Slots in or around `roots`: the elements themselves, everything inside them, and the
+      // few elements above them (an ad's frame is often added into a slot that's already there).
+      const slotsIn = (roots) => {
+        const candidates = new Set();
+        for (const root of roots) {
+          if (!root.isConnected) continue;
+          if (root === document.documentElement) {
+            for (const el of document.querySelectorAll(marked)) candidates.add(el);
+            for (const el of document.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
+            continue;
+          }
+          for (let el = root, depth = 0; el && el !== document.body && depth < 6; el = el.parentElement, depth++) {
+            if (isSlot(el)) candidates.add(el);
+          }
+          for (const el of root.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
+          for (const el of root.querySelectorAll(marked)) candidates.add(el);
+        }
+        return candidates;
+      };
+
+      const sweep = (roots = [document.documentElement]) => {
+        for (let el of slotsIn(roots)) {
           if (hidden.has(el) || !el.isConnected || !takesSpace(el) || !isEmpty(el)) continue;
           // Take a wrapper whose only content is this slot along with it, so its margins go too.
           while (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length === 1 &&
@@ -142,16 +160,33 @@ extension ContentBlocking {
         }
       };
 
-      let queued = false;
-      const schedule = () => {
-        if (queued) return;
+      // Pages add elements all the time (feeds, chat, timers). Only what was added since the
+      // last sweep is looked at, so a busy page doesn't get its whole DOM rescanned and laid
+      // out several times a second.
+      let added = new Set(), queued = false;
+      const schedule = (records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            // A text node: its parent changed.
+            const el = node.nodeType === 1 ? node : record.target;
+            if (el && el.nodeType === 1) added.add(el);
+          }
+        }
+        if (queued || added.size === 0) return;
         queued = true;
-        setTimeout(() => { queued = false; sweep(); }, 300);
+        setTimeout(() => {
+          queued = false;
+          // Lots of new content at once (a page rendering itself): one full sweep is cheaper.
+          const roots = added.size > 300 ? [document.documentElement] : [...added];
+          added = new Set();
+          sweep(roots);
+        }, 300);
       };
       sweep();
       new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-      // Ad slots often fill in late; check a few more times while the page settles.
-      [1000, 3000, 6000].forEach((t) => setTimeout(sweep, t));
+      // Ad slots often fill in or get their size late; check the whole page a few more times
+      // while it settles.
+      [1000, 3000, 6000, 12000].forEach((t) => setTimeout(() => sweep(), t));
     })();
     """#
 }

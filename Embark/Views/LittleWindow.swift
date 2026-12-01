@@ -47,7 +47,7 @@ struct LittleWindow: View {
             if let space, let profile = store.profile(for: space), !isMoving {
                 PageHost(tab: item.tab, profile: profile)
                     .clipShape(.rect(cornerRadius: 10))
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    .cardShadow(cornerRadius: 10, color: .black.opacity(0.12), radius: 8, y: 2)
                     .padding([.horizontal, .bottom], 6)
             } else {
                 Color.clear

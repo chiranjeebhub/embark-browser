@@ -88,6 +88,13 @@ final class PagePool: BrowserPageDelegate {
     @ObservationIgnored private var systemEngineSites =
         Set(UserDefaults.standard.stringArray(forKey: "SystemEngineSites") ?? [])
 
+    /// Bumped each time macOS warns that memory is running low, so windows put idle tabs to
+    /// sleep early instead of letting the Mac swap.
+    private(set) var memoryPressureEvents = 0
+    /// Whether the last warning was critical.
+    @ObservationIgnored private(set) var isMemoryCritical = false
+    @ObservationIgnored private var memoryPressureSource: DispatchSourceMemoryPressure?
+
     /// Downloads this session, newest first.
     private(set) var downloads: [Download] = []
     /// Bumped when a download starts, so the sidebar can show the list.
@@ -97,6 +104,7 @@ final class PagePool: BrowserPageDelegate {
         self.engine = engine
         self.mediaEngine = mediaEngine
         tools.pool = self
+        watchMemoryPressure()
         engine.observeDownloads { name in
             Download.destination(for: name, in: Self.downloadsFolder)
         } update: { [weak self] download in
@@ -285,8 +293,23 @@ final class PagePool: BrowserPageDelegate {
         let cutoff = Date.now.addingTimeInterval(-idle)
         let keep = visible.union(playingTabs)
         for tab in spaces.flatMap(\.tabs) where tab.lastActive < cutoff && !keep.contains(tab.id) {
+            // On screen in another window.
+            if pages[tab.id]?.view.window != nil { continue }
             close(tab.id)
         }
+    }
+
+    private func watchMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            MainActor.assumeIsolated {
+                guard let self, let event = source?.data, !event.contains(.normal) else { return }
+                self.isMemoryCritical = event.contains(.critical)
+                self.memoryPressureEvents += 1
+            }
+        }
+        source.activate()
+        memoryPressureSource = source
     }
 
     // MARK: Downloads
