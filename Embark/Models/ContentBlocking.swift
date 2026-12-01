@@ -171,6 +171,8 @@ extension ContentBlocking {
             const el = node.nodeType === 1 ? node : record.target;
             if (el && el.nodeType === 1) added.add(el);
           }
+          // Content taken out can leave its slot empty.
+          if (record.removedNodes.length && record.target.nodeType === 1) added.add(record.target);
         }
         if (queued || added.size === 0) return;
         queued = true;
