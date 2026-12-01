@@ -291,13 +291,24 @@ struct BrowserWindow: View {
                     SavePasswordCard(tabID: tab.id, login: login)
                         .padding(.top, 14)
                         .transition(.move(edge: .top).combined(with: .opacity))
+                } else if let pending = pool.pendingAutofill[tab.id] {
+                    SaveAutofillCard(tabID: tab.id, pending: pending)
+                        .padding(.top, 14)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 } else if pool.loginForms.contains(tab.id), case let logins = pool.savedLogins(for: tab.id), !logins.isEmpty {
                     FillPasswordCard(tabID: tab.id, logins: logins)
+                        .padding(.top, 14)
+                        .id(tab.id)
+                } else if pool.autofillForms[tab.id] != nil,
+                          case let addresses = pool.addressChoices(for: tab.id), case let cards = pool.cardChoices(for: tab.id),
+                          !addresses.isEmpty || !cards.isEmpty {
+                    FillAutofillCard(tabID: tab.id, addresses: addresses, cards: cards)
                         .padding(.top, 14)
                         .id(tab.id)
                 }
             }
             .animation(.snappy(duration: 0.2), value: pool.pendingLogins[tab.id])
+            .animation(.snappy(duration: 0.2), value: pool.pendingAutofill[tab.id])
             .overlay(alignment: .bottom) {
                 if pool.unsupportedVideoTabs.contains(tab.id) {
                     UnsupportedVideoCard(tabID: tab.id)

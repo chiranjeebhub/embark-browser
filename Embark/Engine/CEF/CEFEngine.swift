@@ -23,7 +23,8 @@ final class CEFEngine: BrowserEngine {
         return CEFPage(browser: browser, url: url)
     }
 
-    private static let loginScript = LoginScript.source(for: .console)
+    /// Sign-ins for saved passwords, and address and card forms for autofill.
+    private static let loginScript = LoginScript.source(for: .console) + "\n" + AutofillScript.source(for: .console)
     private static let mediaScript = MediaScript.source(for: .console)
 
     var supportsExtensions: Bool { true }
