@@ -591,7 +591,7 @@ enum AutofillScript {
             return clean(t);
           };
           const groupOf = (el) => {
-            const section = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/)
+            const section = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/)
               .filter((t) => t.startsWith('section-') || t === 'shipping' || t === 'billing').join(' ');
             return section + '|' + (el.form ? [...document.forms].indexOf(el.form) : -1);
           };
