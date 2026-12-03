@@ -1,14 +1,26 @@
 import SwiftUI
 
-/// The window behind the sidebar and page, painted with a space's theme.
+/// The window behind the sidebar and page, painted with a space's theme. Like Arc's, it's
+/// tinted glass: the desktop shows softly through, blurred, with the theme's colors over it.
+/// A `panel` is a card lying on such a window (the Library's space cards): it tints what's
+/// already behind it instead of blurring the desktop again.
 struct ThemeBackground: View {
     let theme: SpaceTheme
+    var panel = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.background)
+            if reduceTransparency {
+                Rectangle().fill(.background)
+            } else if panel {
+                Rectangle().fill(.background).opacity(Self.panelBase)
+            } else {
+                WindowBlur()
+                Rectangle().fill(.background).opacity(Self.windowBase)
+            }
             LinearGradient(colors: theme.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                .opacity(0.2 + 0.5 * theme.intensity)
+                .opacity((0.2 + 0.5 * theme.intensity) * (reduceTransparency ? 1 : Self.tintStrength))
             // A soft glow, drawn as a gradient: the same look as a heavily blurred circle, but
             // without a 100pt blur pass on every resize and space swipe.
             Circle()
@@ -22,10 +34,34 @@ struct ThemeBackground: View {
         }
     }
 
+    /// How much of the plain window color lies over the blurred desktop.
+    private static let windowBase = 0.3
+    /// The same for a card, over the window's own tint.
+    private static let panelBase = 0.3
+    /// The theme's colors are a little clearer than on a solid window, so the blur reads.
+    private static let tintStrength = 0.85
+
     /// The falloff of a 460pt circle blurred by 100pt, from its center out to where it fades.
     private static let glow: [(opacity: Double, location: Double)] = [
         (1, 0), (0.92, 0.3), (0.7, 0.5), (0.4, 0.66), (0.15, 0.82), (0.04, 0.92), (0, 1),
     ]
+}
+
+/// The desktop behind the window, blurred (what makes a sidebar see-through on macOS). It
+/// stays see-through when the window isn't the front one, as Arc's does.
+private struct WindowBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        // A space's own light or dark setting, not only the system's.
+        view.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
+    }
 }
 
 /// A tile of random light and dark specks, tiled over the window as film grain.

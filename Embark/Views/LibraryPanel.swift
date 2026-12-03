@@ -230,7 +230,7 @@ private struct SpaceCard: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { ThemeBackground(theme: space.resolvedTheme) }
+        .background { ThemeBackground(theme: space.resolvedTheme, panel: true) }
         .clipShape(.rect(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
