@@ -251,6 +251,12 @@ struct BrowserCommands: Commands {
     let pool: PagePool
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.browserStore) private var focusedStore
+    /// The shortcuts changed in Settings ▸ Shortcuts; the menus follow them as they change.
+    @AppStorage(PreferenceKey.shortcuts) private var shortcutData = Data()
+
+    private func key(_ command: ShortcutCommand) -> KeyboardShortcut? {
+        ShortcutMap(data: shortcutData).shortcut(for: command)?.keyboardShortcut
+    }
 
     /// The browser window in front.
     private var store: BrowserStore { focusedStore ?? pool.store ?? fallbackStore }
@@ -258,11 +264,11 @@ struct BrowserCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Window") { openWindow(id: "browser") }
-                .keyboardShortcut("n")
+                .keyboardShortcut(key(.newWindow))
             Button("New Private Window") { openWindow(id: "private") }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.newPrivateWindow))
             Button("New Tab") { store.isCommandBarOpen = true }
-                .keyboardShortcut("t")
+                .keyboardShortcut(key(.newTab))
             Button("Open Location") {
                 // Like Arc: edit the address in the sidebar when it's showing.
                 if store.isSidebarVisible, store.selectedTab != nil, !store.isCreatingSpace,
@@ -272,9 +278,9 @@ struct BrowserCommands: Commands {
                     store.isCommandBarOpen = true
                 }
             }
-                .keyboardShortcut("l")
+                .keyboardShortcut(key(.openLocation))
             Button("New Folder") { store.addFolder() }
-                .keyboardShortcut("n", modifiers: [.command, .option])
+                .keyboardShortcut(key(.newFolder))
             Button("Close Tab") {
                 // In a Little, History or Settings window, ⌘W closes the window instead.
                 if focusedStore == nil, let window = NSApp.keyWindow {
@@ -284,9 +290,9 @@ struct BrowserCommands: Commands {
                     store.closeTab(id)
                 }
             }
-            .keyboardShortcut("w")
+            .keyboardShortcut(key(.closeTab))
             Button("Reopen Closed Tab") { store.reopenLastClosedTab() }
-                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.reopenClosedTab))
                 .disabled(store.selectedSpace?.recentlyClosed?.isEmpty ?? true)
             Menu("Recently Closed") {
                 ForEach((store.selectedSpace?.recentlyClosed ?? []).suffix(20).reversed()) { tab in
@@ -298,85 +304,85 @@ struct BrowserCommands: Commands {
             Button("Share…") { if let url = store.selectedTab?.url { PageSharing.share(url) } }
                 .disabled(store.selectedTab == nil)
             Button("Print…") { selectedPage?.print() }
-                .keyboardShortcut("p")
+                .keyboardShortcut(key(.print))
                 .disabled(selectedPage == nil)
             Button(store.captureTabID == nil ? "Capture…" : "Cancel Capture") { store.toggleCapture() }
-                .keyboardShortcut("2", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.capture))
                 .disabled(selectedPage == nil)
         }
         CommandGroup(after: .toolbar) {
             // ⌘= rather than ⌘+, so it works without Shift, as in Chrome.
             Button("Zoom In") { pool.zoom(store.selectedTab?.id, Zoom.zoomedIn) }
-                .keyboardShortcut("=")
+                .keyboardShortcut(key(.zoomIn))
             Button("Zoom Out") { pool.zoom(store.selectedTab?.id, Zoom.zoomedOut) }
-                .keyboardShortcut("-")
+                .keyboardShortcut(key(.zoomOut))
             Button("Actual Size") { pool.zoom(store.selectedTab?.id) { _ in 1 } }
-                .keyboardShortcut("0")
+                .keyboardShortcut(key(.actualSize))
             Divider()
             Button(isReading ? "Exit Reader" : "Show Reader") { pool.tools.toggleReader(store.selectedTab?.id) }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.reader))
                 .disabled(selectedPage == nil)
             Button(isTranslated ? "Show Original" : "Translate Page") { pool.tools.toggleTranslation(store.selectedTab?.id) }
                 .disabled(selectedPage == nil)
             Divider()
             Button("Developer Tools") { selectedPage?.showDevTools() }
-                .keyboardShortcut("i", modifiers: [.command, .option])
+                .keyboardShortcut(key(.developerTools))
                 .disabled(selectedPage == nil)
         }
         CommandGroup(after: .textEditing) {
             Divider()
             Button("Find…") { if let id = store.selectedTab?.id { pool.openFind(in: id) } }
-                .keyboardShortcut("f")
+                .keyboardShortcut(key(.find))
             Button("Find Next") { findAgain(forward: true) }
-                .keyboardShortcut("g")
+                .keyboardShortcut(key(.findNext))
             Button("Find Previous") { findAgain(forward: false) }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.findPrevious))
         }
         CommandMenu("Tab") {
             Button("Back") { pool.existingPage(for: store.selectedTab?.id)?.goBack() }
-                .keyboardShortcut("[")
+                .keyboardShortcut(key(.back))
             Button("Forward") { pool.existingPage(for: store.selectedTab?.id)?.goForward() }
-                .keyboardShortcut("]")
+                .keyboardShortcut(key(.forward))
             Button("Reload") { pool.existingPage(for: store.selectedTab?.id)?.reload() }
-                .keyboardShortcut("r")
+                .keyboardShortcut(key(.reload))
             Button("Stop") { selectedPage?.stopLoading() }
-                .keyboardShortcut(".")
+                .keyboardShortcut(key(.stop))
             Button("Copy URL") { store.copySelectedURL() }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.copyURL))
             Button("Copy URL as Markdown") { store.copySelectedURL(markdown: true) }
-                .keyboardShortcut("c", modifiers: [.command, .shift, .option])
+                .keyboardShortcut(key(.copyMarkdownLink))
             Divider()
             Button("Clear Today") { for id in store.clearToday() { pool.close(id) } }
-                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .keyboardShortcut(key(.clearToday))
             Divider()
             // ⌃Tab opens the recent-tabs switcher (see BrowserWindow); these walk the list, as in Arc.
             Button("Next Tab") { store.selectTab(offset: 1) }
-                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .keyboardShortcut(key(.nextTab))
             Button("Previous Tab") { store.selectTab(offset: -1) }
-                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .keyboardShortcut(key(.previousTab))
             ForEach(1...9, id: \.self) { number in
                 Button(number == 9 ? "Last Tab" : "Tab \(number)") { store.selectTab(number: number) }
                     .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
             }
             Divider()
             Button("Add to Favorites") { if let tab = store.selectedTab { store.addFavorite(from: tab) } }
-                .keyboardShortcut("d")
+                .keyboardShortcut(key(.addToFavorites))
             Button("New Split") { store.startNewSplit() }
-                .keyboardShortcut("=", modifiers: [.control, .shift])
+                .keyboardShortcut(key(.newSplit))
             Button("Previous Pane") { store.focusPane(offset: -1) }
-                .keyboardShortcut("[", modifiers: [.control, .shift])
+                .keyboardShortcut(key(.previousPane))
             Button("Next Pane") { store.focusPane(offset: 1) }
-                .keyboardShortcut("]", modifiers: [.control, .shift])
+                .keyboardShortcut(key(.nextPane))
         }
         CommandMenu("History") {
             Button("Show All History") { openWindow(id: "history") }
-                .keyboardShortcut("y")
+                .keyboardShortcut(key(.history))
         }
         CommandMenu("Spaces") {
             Button("Next Space") { store.selectSpace(offset: 1) }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .keyboardShortcut(key(.nextSpace))
             Button("Previous Space") { store.selectSpace(offset: -1) }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .keyboardShortcut(key(.previousSpace))
             Divider()
             ForEach(Array(store.spaces.prefix(9).enumerated()), id: \.element.id) { index, space in
                 Button(space.name) { store.selectSpace(space.id) }
@@ -388,17 +394,17 @@ struct BrowserCommands: Commands {
             Button("Toggle Sidebar") {
                 withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
             }
-            .keyboardShortcut("b")
+            .keyboardShortcut(key(.toggleSidebar))
             Button(store.isLibraryOpen ? "Close Library" : "Open Library") {
                 withAnimation(.snappy(duration: 0.2)) {
                     if store.isLibraryOpen { store.isLibraryOpen = false } else { store.openLibrary() }
                 }
             }
-            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .keyboardShortcut(key(.library))
             Button("View Downloads") {
                 withAnimation(.snappy(duration: 0.2)) { store.openLibrary(.downloads) }
             }
-            .keyboardShortcut("j", modifiers: [.command, .shift])
+            .keyboardShortcut(key(.downloads))
         }
     }
 

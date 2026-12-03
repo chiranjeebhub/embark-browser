@@ -1,0 +1,49 @@
+import Foundation
+import Testing
+
+struct ShortcutsTests {
+    @Test func defaultsAreAllDifferentAndAllowed() {
+        let defaults = ShortcutCommand.allCases.map(\.defaultShortcut)
+        #expect(Set(defaults).count == defaults.count)
+        #expect(defaults.allSatisfy { $0.problem == nil })
+    }
+
+    @Test func keyCapsPutModifiersInTheMacsOrder() {
+        #expect(Shortcut("t").keyCaps == ["⌘", "T"])
+        #expect(Shortcut("left", [.command, .option]).keyCaps == ["⌥", "⌘", "←"])
+        #expect(Shortcut("=", [.shift, .control]).keyCaps == ["⌃", "⇧", "="])
+    }
+
+    @Test func aShortcutNeedsAModifierAndMustNotBeAFixedOne() {
+        #expect(Shortcut("t", []).problem != nil)
+        #expect(Shortcut("t", .shift).problem != nil)
+        #expect(Shortcut("q").problem != nil)
+        #expect(Shortcut("3").problem != nil)
+        #expect(Shortcut("3", .control).problem != nil)
+        #expect(Shortcut("3", [.command, .shift]).problem == nil)
+        #expect(Shortcut("e", .control).problem == nil)
+    }
+
+    @Test func aChangedShortcutIsKeptAndTakenFromWhoeverHadIt() {
+        var map = ShortcutMap()
+        #expect(map.shortcut(for: .newTab) == Shortcut("t"))
+        // ⌘R is Reload's; giving it to Reader leaves Reload with none.
+        #expect(map.set(Shortcut("r"), for: .reader) == .reload)
+        #expect(map.shortcut(for: .reader) == Shortcut("r"))
+        #expect(map.shortcut(for: .reload) == nil)
+        #expect(map.command(for: Shortcut("r")) == .reader)
+        #expect(map.isChanged(.reload) && map.isChanged(.reader))
+        // It survives saving and loading.
+        #expect(ShortcutMap(data: map.data) == map)
+        // Reset takes ⌘R back for Reload; Reader is left with none until it's reset too.
+        map.reset(.reload)
+        #expect(map.shortcut(for: .reload) == Shortcut("r"))
+        #expect(map.shortcut(for: .reader) == nil)
+        map.reset(.reader)
+        #expect(map == ShortcutMap())
+        // Removing one.
+        map.set(nil, for: .print)
+        #expect(map.shortcut(for: .print) == nil)
+        #expect(ShortcutMap(data: Data("junk".utf8)) == ShortcutMap())
+    }
+}
