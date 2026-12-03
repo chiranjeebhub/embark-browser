@@ -4,7 +4,10 @@ struct Sidebar: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @State private var swipe = SpaceSwipeTracker()
-    @State private var width: CGFloat = 264
+    @State private var width: CGFloat = Sidebar.standardWidth
+
+    /// Arc's sidebar width.
+    static let standardWidth: CGFloat = 270
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -77,7 +80,7 @@ struct Sidebar: View {
         .transition(.opacity)
     }
 
-    static let margin: CGFloat = 10
+    static let margin: CGFloat = 8
 }
 
 /// One space's address bar, favorites and tabs.
@@ -92,7 +95,10 @@ private struct SpaceContent: View {
                 AddressPill(tab: space.pageTab(space.selectedTabID), profile: store.profile(for: space))
             }
             FavoritesGrid(favorites: space.favorites)
-            Divider().padding(.horizontal, 8)
+            // Arc's hairline between pinned and today's tabs, inset from the sidebar's edges.
+            Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, -4)
             TabList(space: space)
         }
         .padding(.top, 5)
@@ -176,55 +182,6 @@ private struct NavigationRow: View {
     }
 }
 
-/// Page loading, drawn as a line running clockwise around the address pill from its top
-/// center, as in Arc. It reads the progress itself, so only this redraws while a page loads.
-private struct PillProgress: View {
-    let tabID: BrowserTab.ID
-    @Environment(PagePool.self) private var pool
-    @State private var finishing = false
-
-    var body: some View {
-        let progress = pool.loadingProgress[tabID]
-        PillOutline(cornerRadius: 9.5)
-            .trim(from: 0, to: finishing ? 1 : max(0.04, progress ?? 0))
-            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .opacity(progress == nil && !finishing ? 0 : 1)
-            .animation(.smooth(duration: 0.3), value: progress)
-            .onChange(of: progress == nil) { _, done in
-                guard done else { return }
-                // Close the loop, then fade, so a finished load reads as finished.
-                finishing = true
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(260))
-                    withAnimation(.easeOut(duration: 0.2)) { finishing = false }
-                }
-            }
-            .allowsHitTesting(false)
-    }
-}
-
-/// A rounded rectangle whose path starts at the top center and runs clockwise, so trimming it
-/// grows from there.
-private struct PillOutline: Shape {
-    let cornerRadius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let r = min(cornerRadius, rect.height / 2, rect.width / 2)
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
-        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r), radius: r, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
-        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.maxY - r), radius: r, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
-        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.maxY - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
-        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// The current page's address, flat like Arc's: host only, with copy, extensions and page actions.
 private struct AddressPill: View {
     /// The space's selected tab.
@@ -289,10 +246,9 @@ private struct AddressPill: View {
         .buttonStyle(SidebarIconButtonStyle())
         .padding(.leading, 12)
         .padding(.trailing, 4)
-        .frame(height: 34)
+        .frame(height: 36)
         .opacity(store.isEditingAddress ? 0 : 1)
-        .background(RoundedRectangle(cornerRadius: 9.5).fill(colorScheme == .dark ? .white.opacity(0.11) : .black.opacity(0.05)))
-        .overlay { if let tab { PillProgress(tabID: tab.id) } }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.sidebarItem(colorScheme)))
         .background(ShareAnchor())
         .anchorPreference(key: AddressPillBoundsKey.self, value: .bounds) { $0 }
         .onHover { hovering in withAnimation(.snappy(duration: 0.18)) { isHovering = hovering } }
@@ -306,10 +262,53 @@ private struct AddressPill: View {
 }
 
 extension Color {
-    /// The glass tint behind the selected tab: bright on light themes, and on dark ones just
-    /// enough to lift the row, so white titles stay readable.
+    /// Behind the selected tab, as in Arc: nearly white on light themes (with a hairline
+    /// shadow, see SelectedRowBackground), and a soft lift on dark ones.
     static func selectedRow(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? .white.opacity(0.16) : .white.opacity(0.4)
+        scheme == .dark ? Color(.displayP3, red: 0.98, green: 0.984, blue: 1, opacity: 0.2) : .white.opacity(0.85)
+    }
+
+    /// Behind a row under the pointer.
+    static func hoveredRow(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(.displayP3, red: 0.98, green: 0.984, blue: 1, opacity: 0.15)
+            : Color(.displayP3, red: 0.055, green: 0.059, blue: 0.063, opacity: 0.1)
+    }
+
+    /// The resting fill of the address pill and favorite tiles.
+    static func sidebarItem(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .white.opacity(0.1) : .black.opacity(0.05)
+    }
+}
+
+/// A favorite's tile: a flat rounded square, brighter when selected or under the pointer.
+private struct FavoriteTileStyle: ButtonStyle {
+    let isSelected: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? Color.selectedRow(colorScheme) : hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
+                    .shadow(color: .black.opacity(isSelected && colorScheme != .dark ? 0.12 : 0), radius: 1.5, y: 0.5)
+            }
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// The selected row's highlight. It slides between rows as the selection moves, as in Arc.
+struct SelectedRowBackground: View {
+    let namespace: Namespace.ID
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.selectedRow(colorScheme))
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.12), radius: 1.5, y: 0.5)
+            .matchedGeometryEffect(id: "selected-tab", in: namespace)
     }
 }
 
@@ -445,7 +444,7 @@ private struct FavoritesGrid: View {
 
     private static let columns = 4
     private static let spacing: CGFloat = 8
-    private static let tileHeight: CGFloat = 48
+    private static let tileHeight: CGFloat = 47
 
     private enum Slot: Identifiable {
         case favorite(Favorite), placeholder
@@ -469,16 +468,14 @@ private struct FavoritesGrid: View {
     }
 
     var body: some View {
-        GlassEffectContainer(spacing: Self.spacing) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: Self.columns),
-                      spacing: Self.spacing) {
-                ForEach(slots) { slot in
-                    switch slot {
-                    case .favorite(let favorite): tile(favorite)
-                    case .placeholder:
-                        DropPlaceholder(url: store.selectedSpace.flatMap { SidebarDrag.current?.url(in: $0) }, cornerRadius: 12)
-                            .frame(maxWidth: .infinity, minHeight: Self.tileHeight)
-                    }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: Self.columns),
+                  spacing: Self.spacing) {
+            ForEach(slots) { slot in
+                switch slot {
+                case .favorite(let favorite): tile(favorite)
+                case .placeholder:
+                    DropPlaceholder(url: store.selectedSpace.flatMap { SidebarDrag.current?.url(in: $0) }, cornerRadius: 10)
+                        .frame(maxWidth: .infinity, minHeight: Self.tileHeight)
                 }
             }
         }
@@ -498,20 +495,12 @@ private struct FavoritesGrid: View {
         // A favorite is its own tab: selecting it shows its own page and highlights the tile.
         let isSelected = favorite.tab.map { $0.id == store.selectedSpace?.selectedTabID } ?? false
         return Button { store.selectFavorite(favorite.id) } label: {
-            FaviconView(url: favorite.url, size: 22)
+            FaviconView(url: favorite.url, size: 18)
                 .opacity(favorite.tab?.isUnloaded == true ? 0.5 : 1)
                 .frame(maxWidth: .infinity, minHeight: Self.tileHeight)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .glassEffect(isSelected ? .regular.tint(.white.opacity(0.45)).interactive() : .regular.interactive(),
-                     in: .rect(cornerRadius: 12))
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
-                    .allowsHitTesting(false)
-            }
-        }
+        .buttonStyle(FavoriteTileStyle(isSelected: isSelected))
         .overlay(alignment: .topTrailing) {
             if let id = favorite.tab?.id, TabSpeakerButton.shows(id, in: pool) {
                 TabSpeakerButton(tabID: id, size: 8)
@@ -604,9 +593,9 @@ private struct TabList: View {
     /// The folder row a drag is over: dropping there puts the item into that folder, last.
     @State private var dropFolder: Folder.ID?
 
-    private static let headerHeight: CGFloat = 34
-    private static let rowHeight: CGFloat = 36
-    private static let spacing: CGFloat = 2
+    private static let headerHeight: CGFloat = 40
+    static let rowHeight: CGFloat = 40
+    private static let spacing: CGFloat = 1
     /// How far each folder level is indented. The guide line sits under the parent folder's
     /// icon with about 8pt of room before the child rows.
     static let indent: CGFloat = 26
@@ -719,19 +708,24 @@ private struct TabList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Self.spacing) {
                 Button { store.isCommandBarOpen = true } label: {
-                    Label("New Tab", systemImage: "plus")
-                        .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .contentShape(.rect)
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 18)
+                        Text("New Tab")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
+                    .padding(.horizontal, 9)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.5))
 
                 ForEach(rows) { row in
                     rowView(row).modifier(Indented(depth: row.depth))
                 }
             }
             .font(.system(size: 13))
+            // The highlight slides to the newly selected row.
+            .animation(.snappy(duration: 0.22), value: space.selectedTabID)
             // Room below the last tab to drop at the end of the list.
             .padding(.bottom, 40)
             .contentShape(.rect)
@@ -946,6 +940,7 @@ private struct FolderRow: View {
     var isDropTarget = false
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
     @State private var draftName = ""
     @State private var confirmsDelete = false
@@ -955,7 +950,7 @@ private struct FolderRow: View {
     private var tabCount: Int { space.tabIDs(under: folder.id).count }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             FolderGlyph(isOpen: folder.isExpanded)
                 .foregroundStyle(.secondary)
                 // Dimmed while a drag hovering it is about to spring it open.
@@ -979,7 +974,8 @@ private struct FolderRow: View {
                         nameFocused = true
                     }
             } else {
-                Text(folder.name).lineLimit(1)
+                // Folder names are semibold, as in Arc.
+                Text(folder.name).lineLimit(1).fontWeight(.semibold)
                     .onTapGesture(count: 2) { store.renamingFolderID = folder.id }
             }
             Spacer(minLength: 0)
@@ -990,14 +986,14 @@ private struct FolderRow: View {
                     .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 36)
+        .padding(.horizontal, 9)
+        .frame(height: TabList.rowHeight)
         .background {
             if isDropTarget {
                 RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.22))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5))
             } else {
-                RoundedRectangle(cornerRadius: 10).fill(.white.opacity(hovering ? 0.06 : 0))
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? Color.hoveredRow(colorScheme) : .clear)
             }
         }
         .contentShape(.rect)
@@ -1121,8 +1117,8 @@ private struct TabRow: View {
     private var isRenaming: Bool { store.renamingTabID == tab.id }
 
     var body: some View {
-        HStack(spacing: 10) {
-            FaviconView(url: tab.url, size: 16)
+        HStack(spacing: 8) {
+            FaviconView(url: tab.url, size: 18)
             if isRenaming {
                 SidebarNameField(placeholder: tab.title, text: $draftName, focused: $nameFocused,
                                  onCommit: { store.renameTab(tab.id, to: draftName); store.renamingTabID = nil },
@@ -1142,15 +1138,13 @@ private struct TabRow: View {
         }
         // A folder tab whose page was closed stays, dimmed, until it's opened again.
         .opacity(tab.isUnloaded == true ? 0.5 : 1)
-        .padding(.horizontal, 10)
-        .frame(height: 36)
+        .padding(.horizontal, 9)
+        .frame(height: TabList.rowHeight)
         .background {
             if isSelected {
-                Color.clear
-                    .glassEffect(.regular.tint(.selectedRow(colorScheme)), in: .rect(cornerRadius: 10))
-                    .glassEffectID("selected-tab", in: namespace)
-            } else if isMarked {
-                RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.14))
+                SelectedRowBackground(namespace: namespace)
+            } else if isMarked || hovering {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.hoveredRow(colorScheme))
             }
         }
         .contentShape(.rect)
@@ -1360,13 +1354,9 @@ private struct SplitRow: View {
             }
         }
         .padding(.horizontal, 2)
-        .frame(height: 36)
+        .frame(height: TabList.rowHeight)
         .background {
-            if isSelected {
-                Color.clear
-                    .glassEffect(.regular.tint(.selectedRow(colorScheme)), in: .rect(cornerRadius: 10))
-                    .glassEffectID("selected-tab", in: namespace)
-            }
+            if isSelected { SelectedRowBackground(namespace: namespace) }
         }
         .contentShape(.rect)
         .onTapGesture {

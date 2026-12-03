@@ -66,20 +66,25 @@ struct TabSwitcherView: View {
     }
 }
 
-/// "Copied URL" and the like: a small pill that drops in from the top of the window.
+/// "Copied Current URL" and the like: a bright blue pill that drops in from the top of the
+/// window, as in Arc.
 struct ToastView: View {
     let toast: Toast
     @Environment(BrowserStore.self) private var store
 
+    /// Arc's toast blue.
+    static let fill = Color(red: 0.059, green: 0.090, blue: 0.910)
+
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: toast.symbol).font(.system(size: 12, weight: .semibold))
-            Text(toast.message).font(.system(size: 13, weight: .medium))
+            Text(toast.message).font(.system(size: 13, weight: .semibold))
         }
-        .padding(.horizontal, 14)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
         .frame(height: 34)
-        .glassEffect(.regular, in: .capsule)
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        .background(Capsule().fill(Self.fill))
+        .shadow(color: Self.fill.opacity(0.35), radius: 14, y: 6)
         .allowsHitTesting(false)
         .task(id: toast.id) {
             try? await Task.sleep(for: .seconds(1.6))

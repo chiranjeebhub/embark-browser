@@ -66,6 +66,36 @@ struct ArcParityTests {
         #expect(TabSwitcher(space: space) == nil)
     }
 
+    @Test func switcherKeepsTheLastFivePages() throws {
+        var space = space()
+        space.tabs = (0..<8).map { i in
+            var tab = BrowserTab(title: "\(i)", url: URL(string: "https://\(i).com")!)
+            tab.lastActive = Date.now.addingTimeInterval(Double(-i * 60))
+            return tab
+        }
+        space.selectedTabID = space.tabs[0].id
+        let switcher = try #require(TabSwitcher(space: space))
+        #expect(switcher.tabIDs == space.tabs.prefix(5).map(\.id))
+    }
+
+    @Test func closingTheHighlightedPageKeepsTheHighlightInPlace() throws {
+        let space = space()
+        var switcher = try #require(TabSwitcher(space: space))
+        #expect(switcher.removeSelected() == space.tabs[0].id)
+        #expect(switcher.tabIDs == [space.tabs[2].id, space.tabs[1].id])
+        #expect(switcher.selectedID == space.tabs[1].id)
+        switcher.removeSelected()
+        #expect(switcher.selectedID == space.tabs[2].id)
+    }
+
+    @Test func copyToastSaysWhenTrackersWereRemoved() {
+        let plain = URL(string: "https://example.com/a")!
+        #expect(Toast.copiedURL(original: plain, copied: plain).message == "Copied Current URL")
+        let tracked = URL(string: "https://example.com/a?utm_source=x")!
+        #expect(Toast.copiedURL(original: tracked, copied: LinkCleaner.clean(tracked)).message
+            == "Copied a clean link without trackers")
+    }
+
     @Test func customTitleWinsUntilCleared() {
         var tab = BrowserTab(title: "Inbox (3) - Mail", url: URL(string: "https://mail.com")!)
         #expect(tab.displayTitle == "Inbox (3) - Mail")

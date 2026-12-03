@@ -19,8 +19,10 @@ struct BrowserWindow: View {
 
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     @AppStorage(PreferenceKey.peeksAtEdge) private var peeksAtEdge = true
-    @AppStorage(PreferenceKey.showsAddressPill) private var showsAddressPill = true
 
+    /// The page card's margin from the window, and its corners: small and square-ish, as in Arc.
+    static let pageInset: CGFloat = 10
+    static let pageCornerRadius: CGFloat = 6
     /// How far the peeking sidebar's card sits from the window's top, side and bottom edges.
     static let peekInset: CGFloat = 8
     /// Above the page when the sidebar is on the right: room for the traffic lights.
@@ -30,7 +32,7 @@ struct BrowserWindow: View {
 
     private var pinnedSidebar: some View {
         Sidebar()
-            .frame(width: 264)
+            .frame(width: Sidebar.standardWidth)
             .transition(.move(edge: sidebarEdge).combined(with: .opacity))
     }
 
@@ -63,13 +65,14 @@ struct BrowserWindow: View {
                         MiniPlayer().frame(width: 244).padding(12)
                     }
                 }
-                .clipShape(.rect(cornerRadius: isPageFullscreen ? 0 : 12))
-                .cardShadow(cornerRadius: isPageFullscreen ? 0 : 12, color: .black.opacity(isPageFullscreen ? 0 : 0.12), radius: 12, y: 4)
+                .clipShape(.rect(cornerRadius: isPageFullscreen ? 0 : Self.pageCornerRadius))
+                .cardShadow(cornerRadius: isPageFullscreen ? 0 : Self.pageCornerRadius, color: .black.opacity(isPageFullscreen ? 0 : 0.12), radius: 6, y: 1)
                 // With the sidebar on the right, the traffic lights get a strip above the page.
-                .padding(.top, isPageFullscreen ? 0 : (onRight ? Self.titleStripHeight : 8))
-                .padding(.bottom, isPageFullscreen ? 0 : 8)
-                .padding(.leading, isPageFullscreen || (showsSidebar && !onRight) ? 0 : 8)
-                .padding(.trailing, isPageFullscreen || (showsSidebar && onRight) ? 0 : 8)
+                // Arc's page card sits 10pt in from the window and flush with the sidebar.
+                .padding(.top, isPageFullscreen ? 0 : (onRight ? Self.titleStripHeight : Self.pageInset))
+                .padding(.bottom, isPageFullscreen ? 0 : Self.pageInset)
+                .padding(.leading, isPageFullscreen || (showsSidebar && !onRight) ? 0 : Self.pageInset)
+                .padding(.trailing, isPageFullscreen || (showsSidebar && onRight) ? 0 : Self.pageInset)
             if showsSidebar && onRight { pinnedSidebar }
         }
         .overlay(alignment: onRight ? .trailing : .leading) {
@@ -164,7 +167,7 @@ struct BrowserWindow: View {
             // pinned; its traffic lights sit at the same spot relative to the card.
             Sidebar()
                 .padding(.bottom, 4)
-                .frame(width: 264)
+                .frame(width: Sidebar.standardWidth)
                 .frame(maxHeight: .infinity)
                 .background {
                     // Concentric with the ~17pt window corner at this inset.
@@ -244,6 +247,13 @@ struct BrowserWindow: View {
             case 123, 126: store.tabSwitcher?.advance(backward: true)
             case 124, 125: store.tabSwitcher?.advance(backward: false)
             case 36, 76: store.commitTabSwitcher()
+            case 13 where flags.contains(.control):
+                // ⌃W closes the highlighted page and keeps the switcher open, as in Arc.
+                guard var switcher = store.tabSwitcher else { break }
+                let id = switcher.removeSelected()
+                pool.close(id)
+                store.closeTab(id)
+                store.tabSwitcher = switcher.tabIDs.count > 1 ? switcher : nil
             default: break
             }
             return nil
@@ -284,10 +294,8 @@ struct BrowserWindow: View {
                 }
             }
             .animation(.snappy(duration: 0.18), value: pool.findTabID)
-            // With the address pill on screen, progress runs around the pill instead (as in Arc).
-            .overlay(alignment: .top) {
-                if !(store.isSidebarVisible && showsAddressPill) { LoadingBar(tabID: tab.id) }
-            }
+            // Loading glows around the page's edge, as in Arc.
+            .overlay { PageLoadingGlow(tabID: tab.id, cornerRadius: Self.pageCornerRadius) }
             .overlay(alignment: .top) {
                 if let notice = pool.zoomNotice, visibleTabIDs.contains(notice.tabID) {
                     Text(Zoom.percent(notice.factor))
@@ -535,24 +543,37 @@ private struct WindowBackground: View {
     }
 }
 
-/// A thin bar along the page's top edge while it loads. It reads the progress itself, so
-/// progress from any tab redraws only this bar, not the window.
-private struct LoadingBar: View {
+/// While a page loads, a soft colored glow runs around the inside of the page card, as in Arc.
+/// It reads the progress itself, so loading redraws only the glow, not the window.
+private struct PageLoadingGlow: View {
     let tabID: BrowserTab.ID
+    let cornerRadius: CGFloat
     @Environment(PagePool.self) private var pool
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var pulse = false
+
+    /// Arc's loading blue: deeper on light themes, brighter on dark ones.
+    private var color: Color {
+        colorScheme == .dark ? Color(red: 0.165, green: 0.714, blue: 0.965) : Color(red: 0.047, green: 0.314, blue: 1)
+    }
 
     var body: some View {
-        if let progress = pool.loadingProgress[tabID] {
-            GeometryReader { geo in
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: max(24, geo.size.width * progress), height: 2.5)
-                    .animation(.smooth(duration: 0.25), value: progress)
-            }
-            .frame(height: 2.5)
-            .allowsHitTesting(false)
-            .transition(.opacity)
+        let isLoading = pool.loadingProgress[tabID] != nil
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 2)
+            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 6).blur(radius: 8)
+                .opacity(pulse ? 0.9 : 0.45)
         }
+        .opacity(isLoading ? 1 : 0)
+        .animation(.easeOut(duration: isLoading ? 0.15 : 0.45), value: isLoading)
+        .onChange(of: isLoading, initial: true) { _, loading in
+            if loading {
+                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+            } else {
+                withAnimation(.easeOut(duration: 0.3)) { pulse = false }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

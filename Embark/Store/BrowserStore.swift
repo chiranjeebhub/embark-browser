@@ -249,11 +249,12 @@ final class BrowserStore {
     /// Markdown link with the page's title. Both confirm with a toast, as in Arc.
     func copySelectedURL(markdown: Bool = false) {
         guard let tab = selectedTab else { return }
-        let text = markdown ? LinkCleaner.markdownLink(title: tab.displayTitle, url: tab.url)
-            : LinkCleaner.clean(tab.url).absoluteString
+        let clean = LinkCleaner.clean(tab.url)
+        let text = markdown ? LinkCleaner.markdownLink(title: tab.displayTitle, url: tab.url) : clean.absoluteString
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        showToast(markdown ? "Copied Markdown link" : "Copied URL", symbol: markdown ? "text.badge.checkmark" : "link")
+        toast = markdown ? Toast(message: "Copied Markdown Link", symbol: "text.badge.checkmark")
+            : Toast.copiedURL(original: tab.url, copied: clean)
     }
 
     /// Shows a toast for a moment (ToastView hides it); a newer one replaces it.

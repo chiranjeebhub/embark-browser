@@ -6,7 +6,8 @@ struct TabSwitcher: Equatable {
     var tabIDs: [BrowserTab.ID]
     var index: Int
 
-    static let limit = 12
+    /// Arc keeps the switcher to the last five pages, so every tile is a quick choice.
+    static let limit = 5
 
     /// Starts on the page used before the current one (or the last, going backward), so a
     /// quick ⌃Tab flips between the two most recent pages.
@@ -21,6 +22,15 @@ struct TabSwitcher: Equatable {
 
     mutating func advance(backward: Bool) {
         index = (index + (backward ? -1 : 1) + tabIDs.count) % tabIDs.count
+    }
+
+    /// Takes the highlighted page out (⌃W closes it while the switcher is open). Returns its
+    /// id; the highlight stays at the same place, or moves to the new last tile.
+    @discardableResult
+    mutating func removeSelected() -> BrowserTab.ID {
+        let id = tabIDs.remove(at: index)
+        index = tabIDs.isEmpty ? 0 : min(index, tabIDs.count - 1)
+        return id
     }
 
     /// Loaded tabs and favorites' pages, the selected one first, then by when they were last
@@ -41,6 +51,13 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     let message: String
     let symbol: String
+
+    /// What copying a page's address says: whether trackers were taken out of it.
+    static func copiedURL(original: URL, copied: URL) -> Toast {
+        original == copied
+            ? Toast(message: "Copied Current URL", symbol: "link")
+            : Toast(message: "Copied a clean link without trackers", symbol: "sparkles")
+    }
 }
 
 /// A name typed in the sidebar for a tab or split: trimmed, and nil when empty so the page's
