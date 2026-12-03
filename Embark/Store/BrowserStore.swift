@@ -260,8 +260,7 @@ final class BrowserStore {
     func showToast(_ message: String, symbol: String) {
         let toast = Toast(message: message, symbol: symbol)
         self.toast = toast
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.6))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
             if self?.toast?.id == toast.id { self?.toast = nil }
         }
     }
