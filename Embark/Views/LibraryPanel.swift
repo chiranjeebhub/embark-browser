@@ -15,7 +15,7 @@ struct LibraryPanel: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            rail
+            LibraryRail()
             Rectangle().fill(.primary.opacity(0.08)).frame(width: 1).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 10) {
                 SearchField(prompt: store.librarySection.searchPrompt, text: $query)
@@ -23,7 +23,8 @@ struct LibraryPanel: View {
                     switch store.librarySection {
                     case .media: LibraryMediaList(query: query)
                     case .downloads: LibraryDownloadsList(query: query)
-                    case .spaces: LibrarySpacesList(query: query)
+                    // Spaces takes over the window instead (see LibrarySpacesWindow).
+                    case .spaces: Color.clear
                     case .archived: LibraryArchivedList(query: query)
                     }
                 }
@@ -33,43 +34,10 @@ struct LibraryPanel: View {
             .padding(.top, 8)
         }
         .onChange(of: store.librarySection) { query = "" }
-        .onExitCommand { close() }
+        .onExitCommand { withAnimation(.snappy(duration: 0.2)) { store.isLibraryOpen = false } }
     }
 
-    private var rail: some View {
-        VStack(spacing: 6) {
-            Spacer(minLength: 0)
-            ForEach(LibrarySection.allCases) { section in
-                RailButton(section: section, isSelected: store.librarySection == section) {
-                    store.librarySection = section
-                }
-            }
-            Spacer(minLength: 0)
-            HStack {
-                Button(action: close) {
-                    Image(systemName: "arrow.left").font(.system(size: 15, weight: .medium))
-                        .frame(width: 28, height: 28)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary.opacity(0.7))
-                .help("Back to Tabs")
-                Spacer()
-            }
-            .padding(.leading, 6)
-            .padding(.bottom, 6)
-        }
-        // Room for the traffic lights above the sections.
-        .padding(.top, sidebarSide == .left ? 36 : 8)
-        .padding(.horizontal, 4)
-        .frame(width: Self.railWidth)
-    }
-
-    private func close() {
-        withAnimation(.snappy(duration: 0.2)) { store.isLibraryOpen = false }
-    }
-
-    private struct RailButton: View {
+    fileprivate struct RailButton: View {
         let section: LibrarySection
         let isSelected: Bool
         let action: () -> Void
@@ -109,6 +77,227 @@ struct LibraryPanel: View {
             .padding(.horizontal, 12)
             .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.sidebarItem(colorScheme)))
+        }
+    }
+}
+
+/// The Library's sections down the window's edge, and the arrow back to the sidebar.
+struct LibraryRail: View {
+    @Environment(BrowserStore.self) private var store
+    @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Spacer(minLength: 0)
+            ForEach(LibrarySection.allCases) { section in
+                LibraryPanel.RailButton(section: section, isSelected: store.librarySection == section) {
+                    withAnimation(.snappy(duration: 0.2)) { store.librarySection = section }
+                }
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { store.isLibraryOpen = false }
+                } label: {
+                    Image(systemName: "arrow.left").font(.system(size: 15, weight: .medium))
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary.opacity(0.7))
+                .help("Back to Tabs")
+                Spacer()
+            }
+            .padding(.leading, 6)
+            .padding(.bottom, 6)
+        }
+        // Room for the traffic lights above the sections.
+        .padding(.top, sidebarSide == .left ? 36 : 8)
+        .padding(.horizontal, 4)
+        .frame(width: LibraryPanel.railWidth)
+    }
+}
+
+// MARK: - Spaces
+
+/// The Library's Spaces section fills the window, as in Arc: the rail, then every space as a
+/// tall card in its own theme, listing its folders and tabs. Click a tab or a card's name to
+/// go there; drag a card by its handle to reorder the spaces.
+struct LibrarySpacesWindow: View {
+    let theme: SpaceTheme
+    @Environment(BrowserStore.self) private var store
+    @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if sidebarSide == .left { LibraryRail() }
+            ScrollView(.horizontal) {
+                HStack(spacing: 20) {
+                    ForEach(store.spaces) { space in SpaceCard(space: space) }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 44)
+                .padding(.bottom, 40)
+            }
+            .scrollIndicators(.never)
+            if sidebarSide == .right { LibraryRail() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { ThemeBackground(theme: theme).ignoresSafeArea() }
+        .animation(.snappy(duration: 0.25), value: store.spaces.map(\.id))
+    }
+}
+
+private struct SpaceCard: View {
+    let space: Space
+    @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
+    @Environment(\.colorScheme) private var systemScheme
+    @State private var showsEditor = false
+    @State private var confirmsDelete = false
+    @State private var isDropTarget = false
+
+    private static let dragPrefix = "embark-space:"
+
+    private var scheme: ColorScheme {
+        switch space.resolvedTheme.appearance {
+        case .light: .light
+        case .dark: .dark
+        case .system: systemScheme
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(SpaceOutline.pinned(in: space)) { row(for: $0) }
+                    Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
+                        .padding(.horizontal, 6)
+                        .frame(height: TabListLayout.dividerHeight)
+                    ForEach(SpaceOutline.today(in: space)) { row(for: $0) }
+                }
+            }
+            .scrollIndicators(.never)
+            footer
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(width: 240)
+        .frame(maxHeight: .infinity)
+        .background { ThemeBackground(theme: space.resolvedTheme) }
+        .clipShape(.rect(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(.white.opacity(isDropTarget ? 0.8 : space.id == store.selectedSpaceID ? 0.35 : 0.08),
+                              lineWidth: isDropTarget ? 2 : 1)
+        }
+        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        .environment(\.colorScheme, scheme)
+        .dropDestination(for: String.self) { items, _ in
+            guard let token = items.first, token.hasPrefix(Self.dragPrefix),
+                  let id = UUID(uuidString: String(token.dropFirst(Self.dragPrefix.count))) else { return false }
+            store.moveSpace(id, to: space.id)
+            return true
+        } isTargeted: { isDropTarget = $0 }
+        .confirmationDialog("Delete “\(space.name)”?", isPresented: $confirmsDelete) {
+            Button("Delete Space", role: .destructive) {
+                for page in store.deleteSpace(space.id) { pool.close(page) }
+            }
+        } message: {
+            Text("Its tabs, folders and favorites are removed. Its profile and logins stay.")
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
+            Text(space.name).lineLimit(1).fontWeight(.semibold)
+            Spacer(minLength: 0)
+            Button { showsEditor = true } label: {
+                Image(systemName: "paintbrush.pointed.fill").font(.system(size: 12))
+                    .frame(width: 24, height: 24).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Edit Space")
+            .popover(isPresented: $showsEditor, arrowEdge: .bottom) { EditSpacePopover(spaceID: space.id) }
+        }
+        .foregroundStyle(.primary.opacity(0.55))
+        .padding(.horizontal, 9)
+        .frame(height: TabListLayout.rowHeight)
+        .contentShape(.rect)
+        .onTapGesture { open(tab: nil) }
+    }
+
+    private var footer: some View {
+        HStack {
+            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 13))
+                .frame(width: 26, height: 26).contentShape(.rect)
+                .draggable(Self.dragPrefix + space.id.uuidString)
+                .help("Drag to reorder")
+            Spacer()
+            Menu {
+                Button("Open Space") { open(tab: nil) }
+                Button("Edit Space…") { showsEditor = true }
+                Divider()
+                Button("Delete Space…", role: .destructive) { confirmsDelete = true }
+                    .disabled(store.spaces.count < 2)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 26, height: 26).contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .foregroundStyle(.primary.opacity(0.6))
+        .padding(.horizontal, 6)
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder private func row(for item: SpaceOutline.Item) -> some View {
+        HStack(spacing: 8) {
+            switch item.kind {
+            case .folder(let isOpen):
+                FolderGlyph(isOpen: isOpen).foregroundStyle(.primary.opacity(0.9))
+                Text(item.title).lineLimit(1).fontWeight(.semibold)
+            case .tab(let url, let isUnloaded):
+                FaviconView(url: url, size: 18).opacity(isUnloaded ? 0.5 : 1)
+                Text(item.title).lineLimit(1).opacity(isUnloaded ? 0.5 : 1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 9 + CGFloat(item.depth) * 16)
+        .padding(.trailing, 9)
+        .frame(height: TabListLayout.rowHeight)
+        .modifier(BoardRowHover(isOn: item.tabID != nil))
+        .onTapGesture { if let id = item.tabID { open(tab: id) } }
+    }
+
+    private func open(tab: BrowserTab.ID?) {
+        withAnimation(.snappy(duration: 0.2)) {
+            store.selectSpace(space.id)
+            if let tab { store.selectTab(tab) }
+            store.isLibraryOpen = false
+        }
+    }
+
+    private struct BoardRowHover: ViewModifier {
+        let isOn: Bool
+        @Environment(\.colorScheme) private var colorScheme
+        @State private var hovering = false
+
+        func body(content: Content) -> some View {
+            content
+                .background {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isOn && hovering ? Color.hoveredRow(colorScheme) : .clear)
+                        .padding(.vertical, TabListLayout.highlightInset)
+                }
+                .contentShape(.rect)
+                .onHover { hovering = $0 }
         }
     }
 }
@@ -323,48 +512,6 @@ private struct LibraryDownloadsList: View {
             files = await loadFiles(in: [PagePool.downloadsFolder])
             loaded = true
         }
-    }
-}
-
-/// Every space: click one to go to it.
-private struct LibrarySpacesList: View {
-    let query: String
-    @Environment(BrowserStore.self) private var store
-
-    var body: some View {
-        let spaces = store.spaces.filter { LibraryGroups.matches($0.name, query: query) }
-        ScrollView {
-            VStack(spacing: 4) {
-                ForEach(spaces) { space in
-                    HStack(spacing: 10) {
-                        SpaceIconView(icon: space.icon, name: space.name, size: 16).frame(width: 28, height: 28)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(space.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                            Text(Self.summary(space)).font(.system(size: 11)).foregroundStyle(.primary.opacity(0.55))
-                        }
-                        Spacer(minLength: 0)
-                        if space.id == store.selectedSpaceID {
-                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.primary.opacity(0.6))
-                        }
-                    }
-                    .modifier(LibraryRowBackground())
-                    .onTapGesture {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            store.selectSpace(space.id)
-                            store.isLibraryOpen = false
-                        }
-                    }
-                }
-            }
-            .padding(.top, 8)
-        }
-        .scrollIndicators(.never)
-    }
-
-    private static func summary(_ space: Space) -> String {
-        let tabs = space.tabs.count
-        let favorites = space.favorites.count
-        return "\(tabs) tab\(tabs == 1 ? "" : "s"), \(favorites) favorite\(favorites == 1 ? "" : "s")"
     }
 }
 

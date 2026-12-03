@@ -1185,7 +1185,7 @@ private struct FolderRow: View {
 /// Arc's folder icons: a closed folder outline, and an open one with its front flap tilted
 /// forward. SF Symbols has no open folder, so that one is drawn to match `folder`'s box,
 /// baseline and stroke.
-private struct FolderGlyph: View {
+struct FolderGlyph: View {
     let isOpen: Bool
 
     var body: some View {

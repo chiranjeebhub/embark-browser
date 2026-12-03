@@ -161,6 +161,11 @@ final class BrowserStore {
         return tab
     }
 
+    /// Moves a space to where another one is (dragging a card in the Library's Spaces).
+    func moveSpace(_ id: Space.ID, to target: Space.ID) {
+        spaces = SpaceOutline.moving(spaces, id, to: target)
+    }
+
     /// Shows the Library (and the sidebar, if hidden), on a section if one is given.
     func openLibrary(_ section: LibrarySection? = nil) {
         if let section { librarySection = section }

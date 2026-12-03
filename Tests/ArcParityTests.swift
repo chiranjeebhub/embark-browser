@@ -199,6 +199,32 @@ struct LibraryTests {
         #expect(LibraryFiles.recent(in: [folder], limit: 1).map(\.name) == ["notes.txt"])
     }
 
+    @Test func spaceOutlineListsFoldersThenLooseTabs() {
+        var space = Space(name: "Work", tint: .blue, profileID: UUID())
+        let open = Folder(name: "Open")
+        var closed = Folder(name: "Closed")
+        closed.isExpanded = false
+        space.folders = [open, closed]
+        var inOpen = BrowserTab(title: "A", url: URL(string: "https://a.com")!)
+        inOpen.folderID = open.id
+        var inClosed = BrowserTab(title: "B", url: URL(string: "https://b.com")!)
+        inClosed.folderID = closed.id
+        let loose = BrowserTab(title: "C", url: URL(string: "https://c.com")!)
+        space.tabs = [inOpen, inClosed, loose]
+        #expect(SpaceOutline.pinned(in: space).map(\.title) == ["Open", "A", "Closed"])
+        #expect(SpaceOutline.pinned(in: space).map(\.depth) == [0, 1, 0])
+        #expect(SpaceOutline.today(in: space).map(\.title) == ["C"])
+        #expect(SpaceOutline.pinned(in: space)[0].tabID == nil)
+        #expect(SpaceOutline.today(in: space)[0].tabID == loose.id)
+    }
+
+    @Test func movingASpaceLandsOnTheTarget() {
+        let spaces = ["A", "B", "C"].map { Space(name: $0, tint: .blue, profileID: UUID()) }
+        #expect(SpaceOutline.moving(spaces, spaces[0].id, to: spaces[2].id).map(\.name) == ["B", "C", "A"])
+        #expect(SpaceOutline.moving(spaces, spaces[2].id, to: spaces[0].id).map(\.name) == ["C", "A", "B"])
+        #expect(SpaceOutline.moving(spaces, spaces[1].id, to: spaces[1].id).map(\.name) == ["A", "B", "C"])
+    }
+
     @Test func searchMatchesAnyCase() {
         #expect(LibraryGroups.matches("Screenshot 2026.png", query: " screen "))
         #expect(LibraryGroups.matches("anything", query: ""))

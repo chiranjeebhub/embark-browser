@@ -120,6 +120,13 @@ struct BrowserWindow: View {
         // While peeking, the card draws its own traffic lights (see CardTrafficLights). With the
         // sidebar on the right they stay above the page.
         .background(WindowButtons(isVisible: store.isSidebarVisible || onRight))
+        // The Library's Spaces section covers the window.
+        .overlay {
+            if store.isLibraryOpen, store.librarySection == .spaces, !isPageFullscreen {
+                LibrarySpacesWindow(theme: theme).transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: store.isLibraryOpen && store.librarySection == .spaces)
         .background { WindowBackground(theme: theme).ignoresSafeArea() }
         .preferredColorScheme(colorScheme(for: theme.appearance))
         .ignoresSafeArea(.container, edges: .top)

@@ -108,3 +108,57 @@ enum LibraryGroups {
         return query.isEmpty || name.localizedCaseInsensitiveContains(query)
     }
 }
+
+/// A space as the Library's Spaces cards list it: folders with what's open inside them, then
+/// the loose tabs.
+enum SpaceOutline {
+    struct Item: Identifiable, Equatable {
+        enum Kind: Equatable {
+            case folder(isOpen: Bool)
+            case tab(url: URL, isUnloaded: Bool)
+        }
+
+        let id: UUID
+        let title: String
+        let depth: Int
+        let kind: Kind
+
+        /// The tab to open on a click; folders have none.
+        var tabID: BrowserTab.ID? {
+            if case .tab = kind { id } else { nil }
+        }
+    }
+
+    /// The folders, each followed by its subfolders and tabs when expanded.
+    static func pinned(in space: Space) -> [Item] {
+        var items: [Item] = []
+        func append(_ folder: Folder, depth: Int) {
+            items.append(Item(id: folder.id, title: folder.name, depth: depth, kind: .folder(isOpen: folder.isExpanded)))
+            guard folder.isExpanded, depth < Folder.maxDepth else { return }
+            for sub in space.allFolders where sub.parentID == folder.id { append(sub, depth: depth + 1) }
+            for tab in space.tabs where tab.folderID == folder.id { items.append(item(tab, depth: depth + 1)) }
+        }
+        for folder in space.allFolders where folder.parentID == nil { append(folder, depth: 0) }
+        return items
+    }
+
+    /// The tabs outside folders.
+    static func today(in space: Space) -> [Item] {
+        space.tabs.filter { $0.folderID == nil }.map { item($0, depth: 0) }
+    }
+
+    private static func item(_ tab: BrowserTab, depth: Int) -> Item {
+        Item(id: tab.id, title: tab.displayTitle, depth: depth, kind: .tab(url: tab.url, isUnloaded: tab.isUnloaded == true))
+    }
+
+    /// The spaces with one moved to where `target` is: dragged right it lands after the
+    /// target, dragged left before it.
+    static func moving(_ spaces: [Space], _ id: Space.ID, to target: Space.ID) -> [Space] {
+        guard id != target, let from = spaces.firstIndex(where: { $0.id == id }),
+              let to = spaces.firstIndex(where: { $0.id == target }) else { return spaces }
+        var spaces = spaces
+        let space = spaces.remove(at: from)
+        spaces.insert(space, at: to)
+        return spaces
+    }
+}
