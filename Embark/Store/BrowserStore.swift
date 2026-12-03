@@ -39,6 +39,13 @@ final class BrowserStore {
     var draftTheme: SpaceTheme?
     /// The folder whose name is being edited in the tab list.
     var renamingFolderID: Folder.ID?
+    /// The tab or split whose name is being edited in the tab list.
+    var renamingTabID: BrowserTab.ID?
+    var renamingSplitID: Split.ID?
+    /// The ⌃Tab switcher, while it's up.
+    var tabSwitcher: TabSwitcher?
+    /// A short confirmation over the page, such as "Copied URL".
+    var toast: Toast?
     /// A link opened from a favorite, shown in a card over the page like Arc's Peek. It isn't
     /// in the tab list unless it's opened as a tab.
     var peekTab: BrowserTab?
@@ -197,6 +204,65 @@ final class BrowserStore {
             guard let tab = spaces[s].pageTab(id),
                   (title.map { $0 != tab.title } ?? false) || (url.map { $0 != tab.url } ?? false) else { continue }
             spaces[s].updatePage(id, title: title, url: url)
+        }
+    }
+
+    /// Names a tab in the sidebar. An empty name goes back to the page's own title.
+    func renameTab(_ id: BrowserTab.ID, to name: String) {
+        let name = SidebarName.clean(name)
+        for s in spaces.indices {
+            if let i = spaces[s].tabs.firstIndex(where: { $0.id == id }) {
+                spaces[s].tabs[i].customTitle = name
+            } else if let i = spaces[s].favorites.firstIndex(where: { $0.tab?.id == id }) {
+                spaces[s].favorites[i].tab?.customTitle = name
+            }
+        }
+    }
+
+    /// Names a split; an empty name shows its panes' titles again.
+    func renameSplit(_ id: Split.ID, to name: String) {
+        mutateSplit(id) { $0.name = SidebarName.clean(name) }
+    }
+
+    func setSplitIcon(_ icon: String?, for id: Split.ID) {
+        mutateSplit(id) { $0.icon = icon }
+    }
+
+    /// ⌃Tab: opens the switcher, or moves its highlight while it's up.
+    func advanceTabSwitcher(backward: Bool) {
+        if tabSwitcher == nil {
+            guard let space = selectedSpace else { return }
+            tabSwitcher = TabSwitcher(space: space, backward: backward)
+        } else {
+            tabSwitcher?.advance(backward: backward)
+        }
+    }
+
+    /// Releasing ⌃ opens the highlighted page.
+    func commitTabSwitcher() {
+        guard let switcher = tabSwitcher else { return }
+        tabSwitcher = nil
+        selectTab(switcher.selectedID)
+    }
+
+    /// ⇧⌘C copies the page's address without tracking parameters; ⌥⇧⌘C copies it as a
+    /// Markdown link with the page's title. Both confirm with a toast, as in Arc.
+    func copySelectedURL(markdown: Bool = false) {
+        guard let tab = selectedTab else { return }
+        let text = markdown ? LinkCleaner.markdownLink(title: tab.displayTitle, url: tab.url)
+            : LinkCleaner.clean(tab.url).absoluteString
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showToast(markdown ? "Copied Markdown link" : "Copied URL", symbol: markdown ? "text.badge.checkmark" : "link")
+    }
+
+    /// Shows a toast for a moment; a newer one replaces it.
+    func showToast(_ message: String, symbol: String) {
+        let toast = Toast(message: message, symbol: symbol)
+        self.toast = toast
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.6))
+            if self?.toast?.id == toast.id { self?.toast = nil }
         }
     }
 

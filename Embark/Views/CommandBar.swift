@@ -173,6 +173,13 @@ struct CommandBar: View {
         close()
     }
 
+    /// Starts naming the selected tab (or its split) in the sidebar, showing the sidebar first.
+    private func renameSelected() {
+        guard let id = store.selectedTab?.id else { return }
+        if !store.isSidebarVisible { withAnimation(.sidebar) { store.isSidebarVisible = true } }
+        if let split = store.split(containing: id) { store.renamingSplitID = split.id } else { store.renamingTabID = id }
+    }
+
     private func run(_ action: BrowserAction) {
         let tabID = store.selectedTab?.id
         let page = pool.existingPage(for: tabID)
@@ -183,10 +190,9 @@ struct CommandBar: View {
         case .newFolder: store.addFolder()
         case .newSplit: store.startNewSplit()
         case .addToFavorites: if let tab = store.selectedTab { store.addFavorite(from: tab) }
-        case .copyURL:
-            guard let url = store.selectedTab?.url else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        case .copyURL: store.copySelectedURL()
+        case .copyMarkdownLink: store.copySelectedURL(markdown: true)
+        case .renameTab: renameSelected()
         case .sharePage: if let url = store.selectedTab?.url { PageSharing.share(url) }
         case .showReader: pool.tools.toggleReader(tabID)
         case .translatePage: pool.tools.toggleTranslation(tabID)

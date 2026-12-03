@@ -36,6 +36,12 @@ struct BrowserTab: Identifiable, Codable, Hashable {
     /// A folder's tab whose page was closed: it stays in the folder, dimmed, until reopened.
     /// Optional so older saved state loads.
     var isUnloaded: Bool?
+    /// A name given in the sidebar, shown instead of the page's title. Optional so older
+    /// saved state loads.
+    var customTitle: String?
+
+    /// What the sidebar, switcher and command bar call the tab.
+    var displayTitle: String { customTitle ?? title }
 }
 
 /// A space groups favorites and tabs under one profile and one theme.
@@ -71,6 +77,10 @@ struct Split: Identifiable, Codable, Hashable {
     var isVertical = false
     /// Each pane's share of the space, summing to 1.
     var fractions: [Double]
+    /// A name given in the sidebar; the row shows it instead of the panes' titles.
+    var name: String?
+    /// An emoji or symbol shown before the name.
+    var icon: String?
 
     static let maxPanes = 4
 

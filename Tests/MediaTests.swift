@@ -38,3 +38,16 @@ struct MediaTests {
         #expect(MediaScript.source(for: .console).contains("console.log("))
     }
 }
+
+struct CallMessageTests {
+    @Test func callMessagesParse() {
+        #expect(MediaMessage.parse(#"{"call":true,"mic":false,"cam":true,"hasCam":true}"#)
+            == .call(CallState(isMicOn: false, isCameraOn: true, hasCamera: true)))
+        #expect(MediaMessage.parse(#"{"call":false}"#) == .call(nil))
+    }
+
+    @Test func callCommandsReachTheScript() {
+        #expect(MediaScript.call(.toggleMicrophone).contains("\"mic\""))
+        #expect(MediaScript.call(.toggleCamera).contains("\"cam\""))
+    }
+}

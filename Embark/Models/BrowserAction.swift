@@ -3,7 +3,7 @@ import Foundation
 /// Things the ⌘T bar can do besides opening pages, found by typing part of their name.
 enum BrowserAction: String, CaseIterable, Identifiable {
     case newWindow, newPrivateWindow, newSpace, newFolder, newSplit
-    case addToFavorites, copyURL, sharePage, reload, closeTab, reopenClosedTab
+    case addToFavorites, copyURL, copyMarkdownLink, renameTab, sharePage, reload, closeTab, reopenClosedTab
     case showReader, translatePage
     case findOnPage, zoomIn, zoomOut, actualSize, print, developerTools
     case showHistory, clearHistory, toggleSidebar, settings
@@ -19,6 +19,8 @@ enum BrowserAction: String, CaseIterable, Identifiable {
         case .newSplit: "New Split View"
         case .addToFavorites: "Add to Favorites"
         case .copyURL: "Copy URL"
+        case .copyMarkdownLink: "Copy Markdown Link"
+        case .renameTab: "Rename Tab"
         case .sharePage: "Share Page"
         case .showReader: "Show Reader"
         case .translatePage: "Translate Page"
@@ -45,6 +47,8 @@ enum BrowserAction: String, CaseIterable, Identifiable {
         case .newSplit: ["side by side"]
         case .addToFavorites: ["pin", "bookmark"]
         case .copyURL: ["link", "address"]
+        case .copyMarkdownLink: ["link", "markdown", "title"]
+        case .renameTab: ["name", "title"]
         case .sharePage: ["send", "airdrop", "email", "messages"]
         case .showReader: ["reader mode", "article", "read"]
         case .translatePage: ["language"]
@@ -66,6 +70,8 @@ enum BrowserAction: String, CaseIterable, Identifiable {
         case .newSplit: "rectangle.split.2x1"
         case .addToFavorites: "star"
         case .copyURL: "link"
+        case .copyMarkdownLink: "text.badge.plus"
+        case .renameTab: "pencil"
         case .sharePage: "square.and.arrow.up"
         case .showReader: "doc.plaintext"
         case .translatePage: "translate"
@@ -103,7 +109,10 @@ enum BrowserAction: String, CaseIterable, Identifiable {
             return total
         }
         return allCases.compactMap { action in score(action).map { (action, $0) } }
-            .sorted { $0.1 > $1.1 }
+            // Ties keep the declared order, so the list doesn't shuffle as you type.
+            .enumerated()
+            .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
+            .map(\.element)
             .map(\.0)
     }
 }

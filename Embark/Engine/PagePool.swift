@@ -87,6 +87,8 @@ final class PagePool: BrowserPageDelegate {
 
     /// What each tab's page plays, while something is playing or paused part way.
     private(set) var media: [BrowserTab.ID: MediaState] = [:]
+    /// Pages in a video call, for the mini player's microphone and camera buttons.
+    private(set) var calls: [BrowserTab.ID: CallState] = [:]
     /// Tabs muted from their speaker button. They stay muted when their page reloads.
     private(set) var mutedTabs: Set<BrowserTab.ID> = []
     /// Tabs the mini player leaves alone until they play again: closed from it, or paused
@@ -295,6 +297,7 @@ final class PagePool: BrowserPageDelegate {
         loadingProgress[id] = nil
         zoomedHosts[id] = nil
         media[id] = nil
+        calls[id] = nil
         quietMedia.remove(id)
         mediaStartedAt[id] = nil
         unsupportedVideoTabs.remove(id)
@@ -406,6 +409,7 @@ final class PagePool: BrowserPageDelegate {
         if mutedTabs.contains(id) { page.setTabMuted(true) }
         loadingProgress[id] = nil
         media[id] = nil
+        calls[id] = nil
         engineSwitches += 1
     }
 
@@ -446,6 +450,7 @@ final class PagePool: BrowserPageDelegate {
         crashedTabs[id] = outOfMemory
         loadingProgress[id] = nil
         media[id] = nil
+        calls[id] = nil
         if fullscreenTabID == id { fullscreenTabID = nil }
     }
 
@@ -464,6 +469,8 @@ final class PagePool: BrowserPageDelegate {
             if media[id] != state { media[id] = state }
         case .unsupportedCodec:
             if mediaEngine != nil, !mediaPages.contains(id) { unsupportedVideoTabs.insert(id) }
+        case .call(let state):
+            if calls[id] != state { calls[id] = state }
         }
     }
 

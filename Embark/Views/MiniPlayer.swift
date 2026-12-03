@@ -8,25 +8,49 @@ struct MiniPlayer: View {
 
     var body: some View {
         let playing = current
+        let call = currentCall
         ZStack {
-            if let playing {
+            if let call {
+                // A call left in another tab comes first: muting it is what matters most.
+                CallCard(tab: call.tab, state: call.state, open: { open(call.tab.id, in: call.spaceID) })
+                    .id(call.tab.id)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let playing {
                 MiniPlayerCard(tab: playing.tab, state: playing.state, open: { open(playing.tab.id, in: playing.spaceID) })
                     .id(playing.tab.id)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy(duration: 0.28), value: playing?.tab.id)
+        .animation(.snappy(duration: 0.28), value: call?.tab.id)
     }
 
-    /// Media in a tab that isn't on screen, with the tab and its space.
-    private var current: (tab: BrowserTab, spaceID: Space.ID, state: MediaState)? {
-        guard !pool.media.isEmpty else { return nil }
+    /// A call in a tab that isn't on screen.
+    private var currentCall: (tab: BrowserTab, spaceID: Space.ID, state: CallState)? {
+        guard !pool.calls.isEmpty else { return nil }
+        let onScreen = onScreenIDs
+        for (id, state) in pool.calls where !onScreen.contains(id) {
+            if let space = store.spaces.first(where: { $0.pageTab(id) != nil }), let tab = space.pageTab(id) {
+                return (tab, space.id, state)
+            }
+        }
+        return nil
+    }
+
+    private var onScreenIDs: Set<BrowserTab.ID> {
         var onScreen: Set<BrowserTab.ID> = []
         if let selected = store.selectedTab?.id {
             onScreen.insert(selected)
             onScreen.formUnion(store.split(containing: selected)?.tabIDs ?? [])
         }
         if let peek = store.peekTab?.id { onScreen.insert(peek) }
+        return onScreen
+    }
+
+    /// Media in a tab that isn't on screen, with the tab and its space.
+    private var current: (tab: BrowserTab, spaceID: Space.ID, state: MediaState)? {
+        guard !pool.media.isEmpty else { return nil }
+        let onScreen = onScreenIDs
         let offScreen = Set(store.spaces.flatMap(\.pageIDs)).subtracting(onScreen)
         guard let id = pool.miniPlayerTab(among: offScreen), let state = pool.media[id],
               let space = store.spaces.first(where: { $0.pageTab(id) != nil }),
@@ -37,6 +61,58 @@ struct MiniPlayer: View {
     private func open(_ id: BrowserTab.ID, in spaceID: Space.ID) {
         store.selectSpace(spaceID)
         store.selectTab(id)
+    }
+}
+
+/// A call in another tab: its site, and buttons to turn the microphone and camera on or off
+/// without going back to it. Clicking the card returns to the call.
+private struct CallCard: View {
+    let tab: BrowserTab
+    let state: CallState
+    let open: () -> Void
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            FaviconView(url: tab.url, size: 20)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(0.08)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tab.displayTitle).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text("In a call").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            toggle(on: state.isMicOn, onSymbol: "mic.fill", offSymbol: "mic.slash.fill",
+                   help: state.isMicOn ? "Mute Microphone" : "Unmute Microphone") {
+                pool.controlMedia(tab.id, .toggleMicrophone)
+            }
+            if state.hasCamera {
+                toggle(on: state.isCameraOn, onSymbol: "video.fill", offSymbol: "video.slash.fill",
+                       help: state.isCameraOn ? "Turn Camera Off" : "Turn Camera On") {
+                    pool.controlMedia(tab.id, .toggleCamera)
+                }
+            }
+        }
+        .padding(8)
+        .contentShape(.rect(cornerRadius: 14))
+        .onTapGesture(perform: open)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+        .help("Go to \(tab.displayTitle)")
+    }
+
+    /// Off shows red, like the call apps themselves.
+    private func toggle(on: Bool, onSymbol: String, offSymbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: on ? onSymbol : offSymbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(on ? Color.primary : Color.white)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(on ? Color.primary.opacity(0.1) : Color.red))
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .animation(.snappy(duration: 0.18), value: on)
     }
 }
 
@@ -97,7 +173,7 @@ private struct MiniPlayerCard: View {
         }
         .onHover { hovering = $0 }
         .animation(.snappy(duration: 0.18), value: hovering)
-        .help("Go to \(tab.title)")
+        .help("Go to \(tab.displayTitle)")
         .contextMenu {
             Button("Go to Tab", action: open)
             Button(isMuted ? "Unmute Tab" : "Mute Tab") { pool.toggleMuted(tab.id) }
@@ -106,7 +182,7 @@ private struct MiniPlayerCard: View {
         }
     }
 
-    private var title: String { state.title.isEmpty ? tab.title : state.title }
+    private var title: String { state.title.isEmpty ? tab.displayTitle : state.title }
 
     private var subtitle: String {
         if !state.artist.isEmpty { return state.artist }

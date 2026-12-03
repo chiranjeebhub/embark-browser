@@ -10,6 +10,7 @@ struct BrowserWindow: View {
     @State private var isPeeking = false
     @State private var hidePeek: Task<Void, Never>?
     @State private var sidebarShortcut: Any?
+    @State private var switcherMonitor: Any?
     /// Where a tab dragged over the page would land, for the split preview.
     @State private var pageDropZone: PageDropZone?
     @State private var window: NSWindow?
@@ -18,6 +19,7 @@ struct BrowserWindow: View {
 
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     @AppStorage(PreferenceKey.peeksAtEdge) private var peeksAtEdge = true
+    @AppStorage(PreferenceKey.showsAddressPill) private var showsAddressPill = true
 
     /// How far the peeking sidebar's card sits from the window's top, side and bottom edges.
     static let peekInset: CGFloat = 8
@@ -101,7 +103,24 @@ struct BrowserWindow: View {
         }
         .onAppear(perform: installSidebarShortcut)
         .onAppear { Perf.reach(.windowShown) }
-        .onDisappear { sidebarShortcut.map(NSEvent.removeMonitor); sidebarShortcut = nil }
+        .onAppear(perform: installTabSwitcher)
+        .onDisappear {
+            sidebarShortcut.map(NSEvent.removeMonitor); sidebarShortcut = nil
+            switcherMonitor.map(NSEvent.removeMonitor); switcherMonitor = nil
+        }
+        .overlay {
+            if let switcher = store.tabSwitcher, let space = store.selectedSpace {
+                TabSwitcherView(switcher: switcher, space: space)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let toast = store.toast {
+                ToastView(toast: toast)
+                    .padding(.top, 18)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: store.toast)
     }
 
     /// A page on screen is showing a video (or other element) full screen.
@@ -204,6 +223,33 @@ struct BrowserWindow: View {
         }
     }
 
+    /// ⌃Tab, as in Arc and the app switcher: holding ⌃ and pressing Tab walks recently used
+    /// pages; letting go of ⌃ opens the highlighted one, Esc keeps the current one.
+    private func installTabSwitcher() {
+        guard switcherMonitor == nil else { return }
+        switcherMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+            guard event.window === window else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.type == .flagsChanged {
+                if store.tabSwitcher != nil, !flags.contains(.control) { store.commitTabSwitcher() }
+                return event
+            }
+            if event.keyCode == 48, flags.contains(.control), !flags.contains(.command), !flags.contains(.option) {
+                store.advanceTabSwitcher(backward: flags.contains(.shift))
+                return nil
+            }
+            guard store.tabSwitcher != nil else { return event }
+            switch event.keyCode {
+            case 53: store.tabSwitcher = nil
+            case 123, 126: store.tabSwitcher?.advance(backward: true)
+            case 124, 125: store.tabSwitcher?.advance(backward: false)
+            case 36, 76: store.commitTabSwitcher()
+            default: break
+            }
+            return nil
+        }
+    }
+
     @ViewBuilder private var content: some View {
         if let space = store.selectedSpace, let profile = store.profile(for: space), let tab = store.selectedTab {
             Group {
@@ -238,7 +284,10 @@ struct BrowserWindow: View {
                 }
             }
             .animation(.snappy(duration: 0.18), value: pool.findTabID)
-            .overlay(alignment: .top) { LoadingBar(tabID: tab.id) }
+            // With the address pill on screen, progress runs around the pill instead (as in Arc).
+            .overlay(alignment: .top) {
+                if !(store.isSidebarVisible && showsAddressPill) { LoadingBar(tabID: tab.id) }
+            }
             .overlay(alignment: .top) {
                 if let notice = pool.zoomNotice, visibleTabIDs.contains(notice.tabID) {
                     Text(Zoom.percent(notice.factor))

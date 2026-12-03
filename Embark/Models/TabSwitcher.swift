@@ -1,0 +1,53 @@
+import Foundation
+
+/// The ⌃Tab switcher: the space's open pages, most recently used first, and the one the
+/// highlight is on. Releasing ⌃ opens it, like ⌘Tab for apps.
+struct TabSwitcher: Equatable {
+    var tabIDs: [BrowserTab.ID]
+    var index: Int
+
+    static let limit = 12
+
+    /// Starts on the page used before the current one (or the last, going backward), so a
+    /// quick ⌃Tab flips between the two most recent pages.
+    init?(space: Space, backward: Bool = false) {
+        let ids = Self.recentPages(in: space)
+        guard ids.count > 1 else { return nil }
+        tabIDs = ids
+        index = backward ? ids.count - 1 : 1
+    }
+
+    var selectedID: BrowserTab.ID { tabIDs[index] }
+
+    mutating func advance(backward: Bool) {
+        index = (index + (backward ? -1 : 1) + tabIDs.count) % tabIDs.count
+    }
+
+    /// Loaded tabs and favorites' pages, the selected one first, then by when they were last
+    /// used.
+    static func recentPages(in space: Space) -> [BrowserTab.ID] {
+        let pages = space.tabs.filter { $0.isUnloaded != true } + space.favorites.compactMap(\.tab)
+        let sorted = pages.sorted { a, b in
+            if a.id == space.selectedTabID { return true }
+            if b.id == space.selectedTabID { return false }
+            return a.lastActive > b.lastActive
+        }
+        return Array(sorted.prefix(limit).map(\.id))
+    }
+}
+
+/// A short confirmation shown over the page, such as "Copied URL".
+struct Toast: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    let symbol: String
+}
+
+/// A name typed in the sidebar for a tab or split: trimmed, and nil when empty so the page's
+/// own title shows again.
+enum SidebarName {
+    static func clean(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}

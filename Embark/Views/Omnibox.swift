@@ -54,7 +54,7 @@ enum Omnibox {
             out += BrowserAction.matching(q).prefix(3).map(OmniboxResult.action)
         }
         let lower = q.lowercased()
-        let tabs = space.tabs.filter { lower.isEmpty || $0.title.lowercased().contains(lower) || $0.url.absoluteString.lowercased().contains(lower) }
+        let tabs = space.tabs.filter { lower.isEmpty || ($0.displayTitle.lowercased().contains(lower) || $0.title.lowercased().contains(lower)) || $0.url.absoluteString.lowercased().contains(lower) }
         out += tabs.prefix(sources.tabLimit).map(OmniboxResult.tab)
         let favs = space.favorites.filter { !lower.isEmpty && $0.title.lowercased().contains(lower) }
         out += favs.prefix(3).map(OmniboxResult.favorite)
@@ -191,7 +191,7 @@ struct OmniboxRow: View {
 
     private var title: String {
         switch result {
-        case .tab(let tab): tab.title.isEmpty ? (tab.url.host() ?? tab.url.absoluteString) : tab.title
+        case .tab(let tab): tab.displayTitle.isEmpty ? (tab.url.host() ?? tab.url.absoluteString) : tab.displayTitle
         case .favorite(let fav): fav.title
         case .history(let entry): entry.title.isEmpty ? (entry.url.host() ?? entry.url.absoluteString) : entry.title
         case .action(let action): action.title

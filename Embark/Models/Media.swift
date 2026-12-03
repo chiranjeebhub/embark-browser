@@ -15,16 +15,33 @@ struct MediaState: Equatable {
     var canPictureInPicture: Bool
 }
 
+/// A video call in a page (Meet, Zoom, Teams, or any page using the camera or microphone):
+/// whether the microphone and camera are on.
+struct CallState: Equatable {
+    var isMicOn: Bool
+    var isCameraOn: Bool
+    /// The page has a camera, not just a microphone.
+    var hasCamera: Bool
+}
+
 /// A media script message: nothing is playing or paused part way, the media's state, or the
 /// page has video in a codec this engine can't play (H.264 or AAC in prebuilt Chromium).
 enum MediaMessage: Equatable {
     case idle
     case media(MediaState)
     case unsupportedCodec
+    /// A call started or changed; nil when it ended.
+    case call(CallState?)
 
     static func parse(_ json: String) -> MediaMessage? {
         guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return nil }
         if object["unsupported"] as? Bool == true { return .unsupportedCodec }
+        if let inCall = object["call"] as? Bool {
+            guard inCall else { return .call(nil) }
+            return .call(CallState(isMicOn: object["mic"] as? Bool ?? false,
+                                   isCameraOn: object["cam"] as? Bool ?? false,
+                                   hasCamera: object["hasCam"] as? Bool ?? false))
+        }
         guard let active = object["active"] as? Bool else { return nil }
         guard active else { return .idle }
         let artwork = (object["artwork"] as? String).flatMap(URL.init(string:))
@@ -48,6 +65,9 @@ enum MediaCommand: String {
     /// Mutes the page's media elements. Chromium mutes the whole tab instead.
     case mute, unmute
     case pictureInPicture = "pip"
+    /// Turns a call's microphone or camera on or off.
+    case toggleMicrophone = "mic"
+    case toggleCamera = "cam"
 }
 
 /// The script Embark puts in each page's main frame to see what plays with sound and to
@@ -180,6 +200,55 @@ enum MediaScript {
               };
             }
           }
+          // Calls: the camera and microphone tracks the page asked for, and Meet's own buttons,
+          // so the mini player can mute a call from another tab. Meet's buttons are pressed
+          // (its UI stays right); elsewhere the tracks themselves are turned off.
+          const tracks = new Set();
+          const md = navigator.mediaDevices;
+          if (md && md.getUserMedia) {
+            const gum = md.getUserMedia.bind(md);
+            md.getUserMedia = (c) => gum(c).then((stream) => {
+              stream.getTracks().forEach((t) => { tracks.add(t); t.addEventListener('ended', () => reportCall()); });
+              setTimeout(reportCall, 300);
+              return stream;
+            });
+          }
+          const meetButton = (kind) => [...document.querySelectorAll('[data-is-muted]')]
+            .find((b) => new RegExp(kind, 'i').test(b.getAttribute('aria-label') || ''));
+          const live = (kind) => [...tracks].filter((t) => t.kind === kind && t.readyState === 'live');
+          let callSent = '';
+          const reportCall = () => {
+            const mic = meetButton('microphone'), cam = meetButton('camera');
+            const audio = live('audio'), video = live('video');
+            let m = { call: false };
+            if (mic || audio.length) {
+              m = {
+                call: true,
+                mic: mic ? mic.getAttribute('data-is-muted') !== 'true' : audio.some((t) => t.enabled),
+                cam: cam ? cam.getAttribute('data-is-muted') !== 'true' : video.some((t) => t.enabled),
+                hasCam: !!cam || video.length > 0,
+              };
+            }
+            const json = JSON.stringify(m);
+            if (json !== callSent) { callSent = json; send(json); }
+          };
+          const toggleCapture = (kind) => {
+            const button = meetButton(kind === 'audio' ? 'microphone' : 'camera');
+            if (button) { button.click(); }
+            else {
+              const list = live(kind);
+              const on = list.some((t) => t.enabled);
+              list.forEach((t) => { t.enabled = !on; });
+            }
+            setTimeout(reportCall, 250);
+          };
+          const callCommand = window.__embarkMedia;
+          window.__embarkMedia = (cmd) => {
+            if (cmd === 'mic') toggleCapture('audio');
+            else if (cmd === 'cam') toggleCapture('video');
+            else callCommand(cmd);
+          };
+          setInterval(() => { if (tracks.size || callSent.includes('true') || location.hostname === "meet.google.com") reportCall(); }, 1000);
           // Media Session titles change between tracks without an event.
           setInterval(() => { if (last) report(); }, 2000);
           report();

@@ -338,17 +338,16 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("r")
             Button("Stop") { selectedPage?.stopLoading() }
                 .keyboardShortcut(".")
-            Button("Copy URL") {
-                guard let url = store.selectedTab?.url else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(url.absoluteString, forType: .string)
-            }
-            .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Copy URL") { store.copySelectedURL() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Copy URL as Markdown") { store.copySelectedURL(markdown: true) }
+                .keyboardShortcut("c", modifiers: [.command, .shift, .option])
             Divider()
+            // ⌃Tab opens the recent-tabs switcher (see BrowserWindow); these walk the list, as in Arc.
             Button("Next Tab") { store.selectTab(offset: 1) }
-                .keyboardShortcut(.tab, modifiers: .control)
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             Button("Previous Tab") { store.selectTab(offset: -1) }
-                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             ForEach(1...9, id: \.self) { number in
                 Button(number == 9 ? "Last Tab" : "Tab \(number)") { store.selectTab(number: number) }
                     .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)

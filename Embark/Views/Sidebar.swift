@@ -138,6 +138,8 @@ private struct NavigationRow: View {
     @Environment(PagePool.self) private var pool
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
 
+    @State private var reloadSpins = 0
+
     var body: some View {
         let page = pool.existingPage(for: store.selectedTab?.id)
         let _ = pool.revision
@@ -156,9 +158,13 @@ private struct NavigationRow: View {
                 Button { page?.stopLoading() } label: { Image(systemName: "xmark") }
                     .help("Stop")
             } else {
-                Button { page?.reload() } label: { Image(systemName: "arrow.clockwise") }
-                    .disabled(page == nil)
-                    .help("Reload")
+                Button { reloadSpins += 1; page?.reload() } label: {
+                    Image(systemName: "arrow.clockwise")
+                        // One turn per reload, as in Arc.
+                        .symbolEffect(.rotate.byLayer, options: .speed(1.6), value: reloadSpins)
+                }
+                .disabled(page == nil)
+                .help("Reload")
             }
         }
         .buttonStyle(SidebarIconButtonStyle())
@@ -167,6 +173,55 @@ private struct NavigationRow: View {
         // reload's glyph ends on the URL pill's right edge. On the right, there are no lights.
         .padding(.leading, sidebarSide == .left ? 64 : -5)
         .padding(.trailing, -5)
+    }
+}
+
+/// Page loading, drawn as a line running clockwise around the address pill from its top
+/// center, as in Arc. It reads the progress itself, so only this redraws while a page loads.
+private struct PillProgress: View {
+    let tabID: BrowserTab.ID
+    @Environment(PagePool.self) private var pool
+    @State private var finishing = false
+
+    var body: some View {
+        let progress = pool.loadingProgress[tabID]
+        PillOutline(cornerRadius: 9.5)
+            .trim(from: 0, to: finishing ? 1 : max(0.04, progress ?? 0))
+            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .opacity(progress == nil && !finishing ? 0 : 1)
+            .animation(.smooth(duration: 0.3), value: progress)
+            .onChange(of: progress == nil) { _, done in
+                guard done else { return }
+                // Close the loop, then fade, so a finished load reads as finished.
+                finishing = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(260))
+                    withAnimation(.easeOut(duration: 0.2)) { finishing = false }
+                }
+            }
+            .allowsHitTesting(false)
+    }
+}
+
+/// A rounded rectangle whose path starts at the top center and runs clockwise, so trimming it
+/// grows from there.
+private struct PillOutline: Shape {
+    let cornerRadius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(cornerRadius, rect.height / 2, rect.width / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r), radius: r, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.maxY - r), radius: r, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.maxY - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -237,6 +292,7 @@ private struct AddressPill: View {
         .frame(height: 34)
         .opacity(store.isEditingAddress ? 0 : 1)
         .background(RoundedRectangle(cornerRadius: 9.5).fill(colorScheme == .dark ? .white.opacity(0.11) : .black.opacity(0.05)))
+        .overlay { if let tab { PillProgress(tabID: tab.id) } }
         .background(ShareAnchor())
         .anchorPreference(key: AddressPillBoundsKey.self, value: .bounds) { $0 }
         .onHover { hovering in withAnimation(.snappy(duration: 0.18)) { isHovering = hovering } }
@@ -461,9 +517,19 @@ private struct FavoritesGrid: View {
                 TabSpeakerButton(tabID: id, size: 8)
                     .glassEffect(.regular, in: .circle)
                     .offset(x: 4, y: -4)
+            } else if let title = favorite.tab?.title, let count = PageBadge.unreadCount(inTitle: title) {
+                // Mail, chat and social apps put their unread count in the title.
+                Text(PageBadge.label(count))
+                    .font(.system(size: 9, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
+                    .background(Capsule().fill(Color.red))
+                    .offset(x: 4, y: -4)
+                    .allowsHitTesting(false)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
-        .help(favorite.tab?.title ?? favorite.title)
+        .modifier(FavoriteHoverCard(favorite: favorite))
         .onDrag { SidebarDrag.favorite(favorite.id).itemProvider(pool: pool) }
         .contextMenu {
             Button("Remove from Favorites", role: .destructive) {
@@ -1049,11 +1115,22 @@ private struct TabRow: View {
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
+    @State private var draftName = ""
+    @FocusState private var nameFocused: Bool
+
+    private var isRenaming: Bool { store.renamingTabID == tab.id }
 
     var body: some View {
         HStack(spacing: 10) {
             FaviconView(url: tab.url, size: 16)
-            Text(tab.title).lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+            if isRenaming {
+                SidebarNameField(placeholder: tab.title, text: $draftName, focused: $nameFocused,
+                                 onCommit: { store.renameTab(tab.id, to: draftName); store.renamingTabID = nil },
+                                 onCancel: { store.renamingTabID = nil })
+                    .onAppear { draftName = tab.displayTitle }
+            } else {
+                Text(tab.displayTitle).lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+            }
             Spacer(minLength: 0)
             if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id) }
             if hovering && tab.isUnloaded != true {
@@ -1077,7 +1154,12 @@ private struct TabRow: View {
             }
         }
         .contentShape(.rect)
-        .onTapGesture(perform: onSelect)
+        // A double click names the tab, as in Arc. Read from the click itself, so a single
+        // click selects at once instead of waiting to see if a second one follows.
+        .onTapGesture {
+            guard !isRenaming else { return }
+            if NSApp.currentEvent?.clickCount == 2 { store.renamingTabID = tab.id } else { onSelect() }
+        }
         .onHover { hovering = $0 }
         .contextMenu {
             if markedTabs.count >= 2 {
@@ -1110,6 +1192,11 @@ private struct TabRow: View {
                 Button("Remove from Folder") { store.moveTabs([tab.id], toFolder: nil) }
             }
             Button("Add to Favorites") { store.addFavorite(from: tab) }
+            Button("Rename…") { store.renamingTabID = tab.id }
+            if tab.customTitle != nil {
+                Button("Use Page Title") { store.renameTab(tab.id, to: "") }
+            }
+            Button("Copy URL") { copy(tab) }
             if pool.media[tab.id] != nil || pool.mutedTabs.contains(tab.id) {
                 Button(pool.mutedTabs.contains(tab.id) ? "Unmute Tab" : "Mute Tab") { pool.toggleMuted(tab.id) }
             }
@@ -1119,6 +1206,12 @@ private struct TabRow: View {
         }
         .animation(.smooth(duration: 0.25), value: isSelected)
         .animation(.snappy(duration: 0.2), value: TabSpeakerButton.shows(tab.id, in: pool))
+    }
+
+    private func copy(_ tab: BrowserTab) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(LinkCleaner.clean(tab.url).absoluteString, forType: .string)
+        store.showToast("Copied URL", symbol: "link")
     }
 
     /// Every folder in the space, depth first, for the Add to Folder menu.
@@ -1131,6 +1224,87 @@ private struct TabRow: View {
     }
 }
 
+/// Resting the pointer on a favorite shows a card with its page's title and address, and
+/// its unread count, as Arc's favorites do. It doesn't show during a drag.
+private struct FavoriteHoverCard: ViewModifier {
+    let favorite: Favorite
+    @Environment(BrowserStore.self) private var store
+    @State private var isHovering = false
+    @State private var showsCard = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                isHovering = hovering
+                if !hovering { showsCard = false }
+            }
+            .task(id: isHovering) {
+                guard isHovering else { return }
+                try? await Task.sleep(for: .milliseconds(650))
+                if isHovering && store.activeDrag == nil && !Task.isCancelled { showsCard = true }
+            }
+            .popover(isPresented: $showsCard, arrowEdge: .trailing) { card }
+    }
+
+    private var card: some View {
+        let page = favorite.tab
+        let title = page?.displayTitle ?? favorite.title
+        let url = page?.url ?? favorite.url
+        return HStack(alignment: .top, spacing: 12) {
+            FaviconView(url: url, size: 28)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.06)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                Text(url.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? url.absoluteString)
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                if let count = page.flatMap({ PageBadge.unreadCount(inTitle: $0.title) }) {
+                    Label("\(count) unread", systemImage: "circle.fill")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.red)
+                        .labelStyle(.titleAndIcon).imageScale(.small)
+                        .padding(.top, 2)
+                } else if page == nil || page?.isUnloaded == true {
+                    Text("Not open").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 2)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 260, alignment: .leading)
+    }
+}
+
+/// The in-place name field for a tab or split row, styled like the row's own text.
+private struct SidebarNameField: View {
+    let placeholder: String
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let onCommit: () -> Void
+    let onCancel: () -> Void
+    /// Set once Return or Esc ended the edit, so losing focus afterwards doesn't save again.
+    @State private var isDone = false
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            // Never keep a drag's payload if one is dropped into the field.
+            .onChange(of: text) {
+                let clean = SidebarDrag.strippingTokens(text)
+                if clean != text { text = clean }
+            }
+            .textFieldStyle(.plain)
+            .focused(focused)
+            .onSubmit { isDone = true; onCommit() }
+            .onExitCommand { isDone = true; onCancel() }
+            // Clicking elsewhere keeps what was typed, as in Finder.
+            .onChange(of: focused.wrappedValue) { _, isFocused in
+                if !isFocused && !isDone { isDone = true; onCommit() }
+            }
+            .task {
+                try? await Task.sleep(for: .milliseconds(150))
+                focused.wrappedValue = true
+            }
+    }
+}
+
 /// A split as one row: each pane's favicon and title side by side, split by thin lines.
 private struct SplitRow: View {
     let split: Split
@@ -1140,20 +1314,49 @@ private struct SplitRow: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var colorScheme
+    @State private var draftName = ""
+    @State private var showsIconPicker = false
+    @FocusState private var nameFocused: Bool
+
+    private var isRenaming: Bool { store.renamingSplitID == split.id }
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
-                if index > 0 {
-                    Rectangle().fill(.primary.opacity(0.2)).frame(width: 1, height: 18)
-                }
-                HStack(spacing: 6) {
-                    FaviconView(url: tab.url, size: 14)
-                    Text(tab.title).lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
-                    if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id, size: 9) }
+            if isRenaming || split.name != nil {
+                // A named split shows its icon (or its panes' favicons) and the name, as in Arc.
+                HStack(spacing: 8) {
+                    if let icon = split.icon {
+                        SpaceIconView(icon: icon, name: split.name ?? "").frame(width: 16, height: 16)
+                    } else {
+                        HStack(spacing: -4) {
+                            ForEach(tabs.prefix(3)) { FaviconView(url: $0.url, size: 14) }
+                        }
+                    }
+                    if isRenaming {
+                        SidebarNameField(placeholder: "Split name", text: $draftName, focused: $nameFocused,
+                                         onCommit: { store.renameSplit(split.id, to: draftName); store.renamingSplitID = nil },
+                                         onCancel: { store.renamingSplitID = nil })
+                            .onAppear { draftName = split.name ?? "" }
+                    } else {
+                        Text(split.name ?? "").lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+                    }
+                    Spacer(minLength: 0)
+                    ForEach(tabs.filter { TabSpeakerButton.shows($0.id, in: pool) }) { TabSpeakerButton(tabID: $0.id, size: 9) }
                 }
                 .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                    if index > 0 {
+                        Rectangle().fill(.primary.opacity(0.2)).frame(width: 1, height: 18)
+                    }
+                    HStack(spacing: 6) {
+                        FaviconView(url: tab.url, size: 14)
+                        Text(tab.displayTitle).lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+                        if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id, size: 9) }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .padding(.horizontal, 2)
@@ -1167,17 +1370,32 @@ private struct SplitRow: View {
         }
         .contentShape(.rect)
         .onTapGesture {
+            guard !isRenaming else { return }
+            if NSApp.currentEvent?.clickCount == 2 { store.renamingSplitID = split.id; return }
             // Show the split, focused on the pane used last.
             if !isSelected, let pane = tabs.max(by: { $0.lastActive < $1.lastActive }) { store.selectTab(pane.id) }
         }
+        .popover(isPresented: $showsIconPicker, arrowEdge: .trailing) {
+            if let space = store.selectedSpace {
+                IconPicker(icon: Binding(get: { store.selectedSpace?.splits?.first { $0.id == split.id }?.icon },
+                                         set: { store.setSplitIcon($0, for: split.id) }),
+                           name: split.name ?? "", accent: space.accent)
+            }
+        }
         .contextMenu {
+            Button(split.name == nil ? "Name Split…" : "Rename Split…") { store.renamingSplitID = split.id }
+            Button("Change Icon…") { showsIconPicker = true }
+            if split.name != nil || split.icon != nil {
+                Button("Show Tab Titles") { store.renameSplit(split.id, to: ""); store.setSplitIcon(nil, for: split.id) }
+            }
+            Divider()
             Button("Separate Tabs") { store.dissolveSplit(split.id) }
             Divider()
             Button("Close Split") {
                 for tab in tabs { pool.close(tab.id); store.closeTab(tab.id) }
             }
         }
-        .help(tabs.map(\.title).joined(separator: " · "))
+        .help(tabs.map(\.displayTitle).joined(separator: " · "))
         .animation(.smooth(duration: 0.25), value: isSelected)
     }
 }
