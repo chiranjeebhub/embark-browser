@@ -5,6 +5,8 @@ struct Sidebar: View {
     @Environment(PagePool.self) private var pool
     @State private var swipe = SpaceSwipeTracker()
     @State private var width: CGFloat = Sidebar.standardWidth
+    /// The pointer is over the sidebar: Clear shows on the divider, as in Arc.
+    @State private var isHovered = false
 
     /// Arc's sidebar width, which is also where a double-click on the edge puts it back.
     static let standardWidth: CGFloat = 270
@@ -37,6 +39,9 @@ struct Sidebar: View {
         .padding(.horizontal, Self.margin)
         .padding(.bottom, 6)
         .environment(\.sidebarIsCompact, width < Self.compactWidth)
+        .environment(\.sidebarIsHovered, isHovered)
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
         .overlayPreferenceValue(AddressPillBoundsKey.self) { anchor in
             if store.isEditingAddress, let anchor { addressEditor(at: anchor) }
         }
@@ -99,7 +104,7 @@ private struct SpaceContent: View {
     @AppStorage(PreferenceKey.showsAddressPill) private var showsAddressPill = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
             if showsAddressPill {
                 AddressPill(tab: space.pageTab(space.selectedTabID), profile: store.profile(for: space))
             }
@@ -117,12 +122,14 @@ private struct TodayDivider: View {
     let space: Space
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
+    @Environment(\.sidebarIsHovered) private var sidebarIsHovered
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
             Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
-            if !space.todayTabIDs.isEmpty {
+            // Only while the pointer is over the sidebar; otherwise the line runs the full width.
+            if sidebarIsHovered, !space.todayTabIDs.isEmpty {
                 Button {
                     withAnimation(.snappy(duration: 0.25)) {
                         for id in store.clearToday() { pool.close(id) }
@@ -141,9 +148,10 @@ private struct TodayDivider: View {
                 .transition(.opacity)
             }
         }
-        .frame(height: 12)
+        .frame(height: 17)
         .padding(.horizontal, 6)
         .padding(.vertical, -4)
+        .animation(.easeOut(duration: 0.15), value: sidebarIsHovered)
     }
 
     private struct ClearLabelStyle: LabelStyle {
@@ -156,6 +164,8 @@ private struct TodayDivider: View {
 extension EnvironmentValues {
     /// The sidebar has been dragged narrow, so controls make room for the page's name.
     @Entry var sidebarIsCompact = false
+    /// The pointer is somewhere over the sidebar.
+    @Entry var sidebarIsHovered = false
 }
 
 extension Animation {
@@ -582,13 +592,14 @@ private struct FavoritesGrid: View {
     private func tile(_ favorite: Favorite) -> some View {
         // A favorite is its own tab: selecting it shows its own page and highlights the tile.
         let isSelected = favorite.tab.map { $0.id == store.selectedSpace?.selectedTabID } ?? false
+        let isHighlighted = isSelected && !store.isCommandBarOpen
         return Button { store.selectFavorite(favorite.id) } label: {
             FaviconView(url: favorite.url, size: 18)
                 .opacity(favorite.tab?.isUnloaded == true ? 0.5 : 1)
                 .frame(maxWidth: .infinity, minHeight: Self.tileHeight)
                 .contentShape(.rect)
         }
-        .buttonStyle(FavoriteTileStyle(isSelected: isSelected))
+        .buttonStyle(FavoriteTileStyle(isSelected: isHighlighted))
         .overlay(alignment: .topTrailing) {
             if let id = favorite.tab?.id, TabSpeakerButton.shows(id, in: pool) {
                 TabSpeakerButton(tabID: id, size: 8)
@@ -803,10 +814,12 @@ private struct TabList: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
                     .padding(.horizontal, 9)
+                    // While the new tab bar is open, this row is the selected one, as in Arc.
+                    .background { if store.isCommandBarOpen { SelectedRowBackground(namespace: selection) } }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.primary.opacity(0.5))
+                .foregroundStyle(.primary.opacity(store.isCommandBarOpen ? 0.75 : 0.5))
 
                 ForEach(rows) { row in
                     rowView(row).modifier(Indented(depth: row.depth))
@@ -815,6 +828,7 @@ private struct TabList: View {
             .font(.system(size: 13))
             // The highlight slides to the newly selected row.
             .animation(.snappy(duration: 0.22), value: space.selectedTabID)
+            .animation(.snappy(duration: 0.22), value: store.isCommandBarOpen)
             // Room below the last tab to drop at the end of the list.
             .padding(.bottom, 40)
             .contentShape(.rect)
@@ -839,12 +853,12 @@ private struct TabList: View {
                       isDropTarget: dropFolder == folder.id && store.activeDrag != nil)
                 .onDrag { SidebarDrag.folder(folder.id).itemProvider(pool: pool) }
         case .tab(let tab, _, _):
-            TabRow(tab: tab, isSelected: tab.id == space.selectedTabID, isMarked: marked.contains(tab.id),
+            TabRow(tab: tab, isSelected: tab.id == space.selectedTabID && !store.isCommandBarOpen, isMarked: marked.contains(tab.id),
                    markedTabs: marked.count >= 2 && marked.contains(tab.id) ? marked : [],
                    namespace: selection, onSelect: { select(tab.id) }, onMarkedUsed: { marked = [] })
                 .onDrag { SidebarDrag.tab(tab.id).itemProvider(pool: pool) }
         case .split(let split, let tabs, _, _):
-            SplitRow(split: split, tabs: tabs, isSelected: split.tabIDs.contains(space.selectedTabID ?? UUID()),
+            SplitRow(split: split, tabs: tabs, isSelected: split.tabIDs.contains(space.selectedTabID ?? UUID()) && !store.isCommandBarOpen,
                      namespace: selection)
                 .onDrag { SidebarDrag.split(split.id).itemProvider(pool: pool) }
         case .gap:
