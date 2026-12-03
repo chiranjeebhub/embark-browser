@@ -15,7 +15,19 @@ final class BrowserStore {
         get { library.spaces }
         set { library.spaces = newValue }
     }
-    var selectedSpaceID: Space.ID? { didSet { library.lastSelectedSpaceID = selectedSpaceID } }
+    var selectedSpaceID: Space.ID? {
+        didSet {
+            library.lastSelectedSpaceID = selectedSpaceID
+            // The command bar belongs to the space it was opened in: it doesn't follow you
+            // to another one.
+            if selectedSpaceID != oldValue, isCommandBarOpen || isEditingAddress {
+                pendingSplitTabID = nil
+                commandBarSeed = ""
+                isCommandBarOpen = false
+                isEditingAddress = false
+            }
+        }
+    }
     var isCommandBarOpen = false
     /// The sidebar's address pill is being typed in (see AddressEditor).
     var isEditingAddress = false
