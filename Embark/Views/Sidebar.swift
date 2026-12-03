@@ -383,8 +383,41 @@ extension Color {
 }
 
 /// A favorite's tile: a flat rounded square, brighter when selected or under the pointer.
+/// Shown where the favorites go while a space has none, as in Arc; the × puts it away for good.
+private struct FavoritesHint: View {
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Image(systemName: "star.circle.fill").font(.system(size: 20)).foregroundStyle(.primary.opacity(0.8))
+            Text("Drag to add Favorites").font(.system(size: 13, weight: .semibold))
+            Text("Favorites keep your most used sites and apps close")
+                .font(.system(size: 12)).foregroundStyle(.primary.opacity(0.7))
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+        }
+        .padding(.horizontal, 22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.04))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        }
+        .overlay(alignment: .topTrailing) {
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.primary.opacity(0.6))
+                    .frame(width: 24, height: 24).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Hide")
+            .padding(4)
+        }
+    }
+}
+
 private struct FavoriteTileStyle: ButtonStyle {
     let isSelected: Bool
+    /// The space's color, which rims the selected tile.
+    let accent: Color
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
@@ -394,6 +427,11 @@ private struct FavoriteTileStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(isSelected ? Color.selectedRow(colorScheme) : hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
                     .shadow(color: .black.opacity(isSelected && colorScheme != .dark ? 0.12 : 0), radius: 1.5, y: 0.5)
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [accent.opacity(0.75), .white.opacity(0.7), accent.opacity(0.45)],
+                                                     startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5)
+                }
             }
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.snappy(duration: 0.12), value: configuration.isPressed)
@@ -546,10 +584,14 @@ private struct FavoritesGrid: View {
     @State private var width: CGFloat = 0
 
     /// The narrowest a tile gets before a row loses a column: four fit at the standard width,
-    /// fewer as the sidebar narrows and more as it widens, as in Arc.
+    /// fewer as the sidebar narrows, as in Arc.
     private static let minTileWidth: CGFloat = 52
+    @AppStorage(PreferenceKey.hidesFavoritesHint) private var hidesHint = false
 
-    private var columns: Int { FavoriteLayout.columns(forWidth: width, minTile: Self.minTileWidth, spacing: Self.spacing) }
+    /// One favorite fills the row, two share it, and so on up to what fits, as in Arc.
+    private var columns: Int {
+        FavoriteLayout.columns(forWidth: width, minTile: Self.minTileWidth, spacing: Self.spacing, count: slots.count)
+    }
     private static let spacing: CGFloat = 8
     private static let tileHeight: CGFloat = 47
 
@@ -586,17 +628,16 @@ private struct FavoritesGrid: View {
                 }
             }
         }
-        .frame(minHeight: favorites.isEmpty ? Self.tileHeight : nil, alignment: .top)
-        .overlay {
-            if favorites.isEmpty && placeholder == nil {
-                Text("Drag a tab here to pin it").font(.system(size: 12, weight: .medium)).foregroundStyle(.primary.opacity(0.75))
-            }
-        }
+        // With no favorites: Arc's hint card until it's dismissed, then just room to drop one.
+        .frame(minHeight: favorites.isEmpty ? (showsHint ? 96 : store.activeDrag != nil ? Self.tileHeight : 0) : nil, alignment: .top)
+        .overlay { if showsHint { FavoritesHint { withAnimation(.snappy(duration: 0.2)) { hidesHint = true } } } }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onDrop(of: [.utf8PlainText], delegate: DropHandler(grid: self))
         .onChange(of: store.dragSession.changes) { withAnimation(.dropReflow) { placeholder = nil } }
         .animation(.dropReflow, value: slots.map(\.id))
     }
+
+    private var showsHint: Bool { favorites.isEmpty && placeholder == nil && !hidesHint }
 
     private func tile(_ favorite: Favorite) -> some View {
         // A favorite is its own tab: selecting it shows its own page and highlights the tile.
@@ -608,7 +649,7 @@ private struct FavoritesGrid: View {
                 .frame(maxWidth: .infinity, minHeight: Self.tileHeight)
                 .contentShape(.rect)
         }
-        .buttonStyle(FavoriteTileStyle(isSelected: isHighlighted))
+        .buttonStyle(FavoriteTileStyle(isSelected: isHighlighted, accent: store.selectedSpace?.accent ?? .accentColor))
         .overlay(alignment: .topTrailing) {
             if let id = favorite.tab?.id, TabSpeakerButton.shows(id, in: pool) {
                 TabSpeakerButton(tabID: id, size: 8)

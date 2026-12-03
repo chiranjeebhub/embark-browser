@@ -116,6 +116,14 @@ struct ArcParityTests {
         #expect(TabListLayout.rowPosition(atY: 41 + 59, pinnedCount: 0) == 0)
     }
 
+    @Test func aFewFavoritesFillTheRow() {
+        #expect(FavoriteLayout.columns(forWidth: 254, minTile: 52, spacing: 8, count: 0) == 1)
+        #expect(FavoriteLayout.columns(forWidth: 254, minTile: 52, spacing: 8, count: 1) == 1)
+        #expect(FavoriteLayout.columns(forWidth: 254, minTile: 52, spacing: 8, count: 2) == 2)
+        #expect(FavoriteLayout.columns(forWidth: 254, minTile: 52, spacing: 8, count: 9) == 4)
+        #expect(FavoriteLayout.columns(forWidth: 149, minTile: 52, spacing: 8, count: 3) == 2)
+    }
+
     @Test func copyToastSaysWhenTrackersWereRemoved() {
         let plain = URL(string: "https://example.com/a")!
         #expect(Toast.copiedURL(original: plain, copied: plain).message == "Copied Current URL")

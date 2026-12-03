@@ -80,6 +80,12 @@ enum FavoriteLayout {
         guard width > 0 else { return maxColumns }
         return min(maxColumns, max(2, Int((width + spacing) / (minTile + spacing))))
     }
+
+    /// The same, but never more columns than tiles, so a few favorites stretch to fill the
+    /// row: one is full width, two are half each, as in Arc.
+    static func columns(forWidth width: CGFloat, minTile: CGFloat, spacing: CGFloat, count: Int) -> Int {
+        min(columns(forWidth: width, minTile: minTile, spacing: spacing), max(count, 1))
+    }
 }
 
 extension Space {

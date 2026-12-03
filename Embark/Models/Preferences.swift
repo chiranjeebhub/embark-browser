@@ -9,6 +9,8 @@ enum PreferenceKey {
     static let showsAddressPill = "showsAddressPill"
     /// The sidebar's width, set by dragging its edge.
     static let sidebarWidth = "sidebarWidth"
+    /// The "Drag to add Favorites" card was dismissed.
+    static let hidesFavoritesHint = "hidesFavoritesHint"
     /// The Library's Media section may list pictures from Desktop and Downloads.
     static let showsLibraryMedia = "showsLibraryMedia"
     static let peeksAtEdge = "peeksAtEdge"
