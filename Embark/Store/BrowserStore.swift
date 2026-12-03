@@ -31,6 +31,9 @@ final class BrowserStore {
     /// positive reveals the previous space, negative the next one.
     var swipeProgress: CGFloat = 0
     var isSidebarVisible = true
+    /// The Library shows in the sidebar's place, on this section.
+    var isLibraryOpen = false
+    var librarySection = LibrarySection.media
     /// The next tab opened from the command bar joins this tab in a split (New Split).
     var pendingSplitTabID: BrowserTab.ID?
     /// The sidebar shows the Create a Space form instead of favorites and tabs.
@@ -156,6 +159,13 @@ final class BrowserStore {
             space.selectedTabID = tab.id
         }
         return tab
+    }
+
+    /// Shows the Library (and the sidebar, if hidden), on a section if one is given.
+    func openLibrary(_ section: LibrarySection? = nil) {
+        if let section { librarySection = section }
+        isSidebarVisible = true
+        isLibraryOpen = true
     }
 
     /// Arc's Clear: closes the space's tabs below the divider that aren't in a folder. Returns

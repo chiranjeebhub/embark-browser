@@ -31,9 +31,15 @@ struct BrowserWindow: View {
 
     private var sidebarEdge: Edge { sidebarSide == .right ? .trailing : .leading }
 
+    /// The dragged width; at least the Library's while it shows.
+    private var currentSidebarWidth: CGFloat {
+        let width = Sidebar.clampedWidth(sidebarWidth)
+        return store.isLibraryOpen ? max(width, LibraryPanel.minWidth) : width
+    }
+
     private var pinnedSidebar: some View {
         Sidebar()
-            .frame(width: Sidebar.clampedWidth(sidebarWidth))
+            .frame(width: currentSidebarWidth)
             // Drag the edge next to the page to resize, as in Arc; double-click it to reset.
             .overlay(alignment: sidebarSide == .right ? .leading : .trailing) {
                 // Inside the sidebar's edge: the page's own view would take the pointer past it.
@@ -174,7 +180,7 @@ struct BrowserWindow: View {
             // pinned; its traffic lights sit at the same spot relative to the card.
             Sidebar()
                 .padding(.bottom, 4)
-                .frame(width: Sidebar.clampedWidth(sidebarWidth))
+                .frame(width: currentSidebarWidth)
                 .frame(maxHeight: .infinity)
                 .background {
                     // Concentric with the ~17pt window corner at this inset.

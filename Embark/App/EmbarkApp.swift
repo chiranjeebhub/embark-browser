@@ -386,6 +386,16 @@ struct BrowserCommands: Commands {
                 withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
             }
             .keyboardShortcut("b")
+            Button(store.isLibraryOpen ? "Close Library" : "Open Library") {
+                withAnimation(.snappy(duration: 0.2)) {
+                    if store.isLibraryOpen { store.isLibraryOpen = false } else { store.openLibrary() }
+                }
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("View Downloads") {
+                withAnimation(.snappy(duration: 0.2)) { store.openLibrary(.downloads) }
+            }
+            .keyboardShortcut("j", modifiers: [.command, .shift])
         }
     }
 

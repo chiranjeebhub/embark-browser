@@ -5,17 +5,21 @@ import UniformTypeIdentifiers
 /// opens the list by itself when a new download starts.
 struct DownloadsButton: View {
     @Environment(PagePool.self) private var pool
+    @Environment(BrowserStore.self) private var store
     @State private var showsList = false
 
     var body: some View {
-        Button { showsList = true } label: {
-            Image(systemName: pool.activeDownloads.isEmpty ? "arrow.down.circle" : "arrow.down")
-                .font(.system(size: pool.activeDownloads.isEmpty ? 15 : 10, weight: .semibold))
+        // Opens the Library, as in Arc; a download that starts shows itself in a small list.
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { store.openLibrary(pool.activeDownloads.isEmpty ? nil : .downloads) }
+        } label: {
+            Image(systemName: pool.activeDownloads.isEmpty ? "tray.full" : "arrow.down")
+                .font(.system(size: pool.activeDownloads.isEmpty ? 14 : 10, weight: .semibold))
                 .overlay {
                     if !pool.activeDownloads.isEmpty { ProgressRing(fraction: overallFraction).frame(width: 17, height: 17) }
                 }
         }
-        .help("Downloads")
+        .help("Library")
         .popover(isPresented: $showsList, arrowEdge: .top) { DownloadsPopover() }
         .onChange(of: pool.downloadStartCount) { showsList = true }
     }
@@ -85,7 +89,7 @@ struct DownloadsPopover: View {
     }
 }
 
-private struct DownloadRow: View {
+struct DownloadRow: View {
     let download: Download
     @Environment(PagePool.self) private var pool
     @State private var hovering = false

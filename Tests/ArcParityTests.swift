@@ -153,3 +153,55 @@ struct PageBadgeTests {
         #expect(PageBadge.label(250) == "99+")
     }
 }
+
+struct LibraryTests {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.firstWeekday = 2
+        return calendar
+    }
+
+    private func date(_ string: String) -> Date {
+        ISO8601DateFormatter().date(from: string)!
+    }
+
+    @Test func headingsFollowTheCalendar() {
+        // Thursday 3 December 2026.
+        let now = date("2026-12-03T12:00:00Z")
+        #expect(LibraryGroups.title(for: date("2026-12-03T01:00:00Z"), now: now, calendar: calendar) == "Today")
+        #expect(LibraryGroups.title(for: date("2026-12-02T23:00:00Z"), now: now, calendar: calendar) == "Yesterday")
+        #expect(LibraryGroups.title(for: date("2026-11-30T09:00:00Z"), now: now, calendar: calendar) == "Earlier This Week")
+        #expect(LibraryGroups.title(for: date("2026-11-20T09:00:00Z"), now: now, calendar: calendar) == "November")
+        #expect(LibraryGroups.title(for: date("2025-11-20T09:00:00Z"), now: now, calendar: calendar) == "November 2025")
+    }
+
+    @Test func itemsGroupUnderTheirHeadingsInOrder() {
+        let now = date("2026-12-03T12:00:00Z")
+        let dates = ["2026-12-03T10:00:00Z", "2026-12-03T08:00:00Z", "2026-12-02T08:00:00Z"].map(date)
+        let groups = LibraryGroups.grouped(dates, now: now, calendar: calendar) { $0 }
+        #expect(groups.map(\.title) == ["Today", "Yesterday"])
+        #expect(groups.map(\.items.count) == [2, 1])
+    }
+
+    @Test func recentFilesAreNewestFirstAndFiltered() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "library-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (name, age) in [("old.png", 300.0), ("new.PNG", 10), ("notes.txt", 5), ("movie.crdownload", 1), (".hidden.png", 1)] {
+            let url = folder.appending(path: name)
+            try Data().write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-age)], ofItemAtPath: url.path)
+        }
+        try FileManager.default.createDirectory(at: folder.appending(path: "sub.png"), withIntermediateDirectories: true)
+        #expect(LibraryFiles.recent(in: [folder]).map(\.name) == ["notes.txt", "new.PNG", "old.png"])
+        #expect(LibraryFiles.recent(in: [folder], extensions: LibraryFiles.mediaExtensions).map(\.name) == ["new.PNG", "old.png"])
+        #expect(LibraryFiles.recent(in: [folder], limit: 1).map(\.name) == ["notes.txt"])
+    }
+
+    @Test func searchMatchesAnyCase() {
+        #expect(LibraryGroups.matches("Screenshot 2026.png", query: " screen "))
+        #expect(LibraryGroups.matches("anything", query: ""))
+        #expect(!LibraryGroups.matches("report.pdf", query: "png"))
+    }
+}

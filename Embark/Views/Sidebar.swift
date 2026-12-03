@@ -20,6 +20,25 @@ struct Sidebar: View {
     }
 
     var body: some View {
+        Group {
+            if store.isLibraryOpen {
+                LibraryPanel().transition(.opacity)
+            } else {
+                tabsAndFavorites.transition(.opacity)
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            swipe.frame = frame
+            width = frame.width
+        }
+        .onAppear {
+            swipe.store = store
+            swipe.start()
+        }
+        .onDisappear { swipe.stop() }
+    }
+
+    private var tabsAndFavorites: some View {
         VStack(alignment: .leading, spacing: 0) {
             NavigationRow()
             Group {
@@ -46,15 +65,6 @@ struct Sidebar: View {
             if store.isEditingAddress, let anchor { addressEditor(at: anchor) }
         }
         .animation(.snappy(duration: 0.22), value: store.isCreatingSpace)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            swipe.frame = frame
-            width = frame.width
-        }
-        .onAppear {
-            swipe.store = store
-            swipe.start()
-        }
-        .onDisappear { swipe.stop() }
     }
 
     /// The space's content, and during a swipe the neighbor's beside it, both following the
