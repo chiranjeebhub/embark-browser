@@ -6,6 +6,7 @@
 #include "include/cef_client.h"
 #include "include/cef_context_menu_handler.h"
 #include "include/cef_cookie.h"
+#include "include/cef_devtools_message_observer.h"
 #include "include/cef_download_handler.h"
 #include "include/cef_find_handler.h"
 #include "include/cef_navigation_entry.h"
@@ -532,6 +533,33 @@ private:
     IMPLEMENT_REFCOUNTING(DevToolsClient);
 };
 
+/// Waits for the answer to one Page.captureScreenshot and hands over its PNG.
+class ScreenshotObserver : public CefDevToolsMessageObserver {
+public:
+    ScreenshotObserver(int messageID, void (^completion)(NSData *)) : messageID_(messageID), completion_([completion copy]) {}
+
+    void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id, bool success,
+                                const void *result, size_t result_size) override {
+        if (message_id != messageID_ || !completion_) return;
+        NSData *png = nil;
+        if (success && result && result_size > 0) {
+            NSData *json = [NSData dataWithBytes:result length:result_size];
+            id object = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+            id data = [object isKindOfClass:NSDictionary.class] ? ((NSDictionary *)object)[@"data"] : nil;
+            if ([data isKindOfClass:NSString.class]) png = [[NSData alloc] initWithBase64EncodedString:data options:0];
+        }
+        void (^completion)(NSData *) = completion_;
+        completion_ = nil;
+        // Afterwards, so the observer isn't let go of in the middle of its own call.
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(png); });
+    }
+
+private:
+    int messageID_;
+    void (^completion_)(NSData *);
+    IMPLEMENT_REFCOUNTING(ScreenshotObserver);
+};
+
 // MARK: Page icons
 
 /// Hands the downloaded icon to the page as PNG.
@@ -1009,6 +1037,8 @@ private:
     NSView *_view;
     CefRefPtr<CefBrowser> _browser;
     CefRefPtr<EmbarkClient> _client;
+    CefRefPtr<CefRegistration> _screenshotRegistration;
+    int _screenshotCount;
     BOOL _canGoBack;
     BOOL _canGoForward;
 }
@@ -1077,7 +1107,26 @@ private:
     _browser->GetHost()->ShowDevTools(windowInfo, new DevToolsClient(), settings, CefPoint());
 }
 
+- (void)captureVisiblePage:(void (^)(NSData * _Nullable))completion {
+    if (!_browser || _screenshotRegistration) { completion(nil); return; }
+    // Ids well away from the 0 that Embark's other DevTools calls use.
+    int messageID = 1000 + ++_screenshotCount;
+    __weak EMBCEFBrowser *weakSelf = self;
+    _screenshotRegistration = _browser->GetHost()->AddDevToolsMessageObserver(new ScreenshotObserver(messageID, ^(NSData *png) {
+        EMBCEFBrowser *strongSelf = weakSelf;
+        if (strongSelf) strongSelf->_screenshotRegistration = nullptr;
+        completion(png);
+    }));
+    auto params = CefDictionaryValue::Create();
+    params->SetString("format", "png");
+    if (_browser->GetHost()->ExecuteDevToolsMethod(messageID, "Page.captureScreenshot", params) == 0) {
+        _screenshotRegistration = nullptr;
+        completion(nil);
+    }
+}
+
 - (void)close {
+    _screenshotRegistration = nullptr;
     if (_client) _client->Detach();
     if (_browser) _browser->GetHost()->CloseBrowser(true);
     _browser = nullptr;

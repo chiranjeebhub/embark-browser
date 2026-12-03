@@ -20,6 +20,7 @@ final class BrowserStore {
             library.lastSelectedSpaceID = selectedSpaceID
             // The command bar belongs to the space it was opened in: it doesn't follow you
             // to another one.
+            if selectedSpaceID != oldValue { captureTabID = nil }
             if selectedSpaceID != oldValue, isCommandBarOpen || isEditingAddress {
                 pendingSplitTabID = nil
                 commandBarSeed = ""
@@ -61,6 +62,8 @@ final class BrowserStore {
     var tabSwitcher: TabSwitcher?
     /// A short confirmation over the page, such as "Copied URL".
     var toast: Toast?
+    /// The tab the capture tool (⇧⌘2) is open over.
+    var captureTabID: BrowserTab.ID?
     /// A link opened from a favorite, shown in a card over the page like Arc's Peek. It isn't
     /// in the tab list unless it's opened as a tab.
     var peekTab: BrowserTab?
@@ -304,6 +307,11 @@ final class BrowserStore {
         NSPasteboard.general.setString(text, forType: .string)
         toast = markdown ? Toast(message: "Copied Markdown Link", symbol: "text.badge.checkmark")
             : Toast.copiedURL(original: tab.url, copied: clean)
+    }
+
+    /// ⇧⌘2: opens the capture tool over the current page, or puts it away.
+    func toggleCapture() {
+        captureTabID = captureTabID == nil ? selectedTab?.id : nil
     }
 
     /// Shows a toast for a moment (ToastView hides it); a newer one replaces it.

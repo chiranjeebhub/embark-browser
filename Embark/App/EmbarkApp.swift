@@ -300,6 +300,9 @@ struct BrowserCommands: Commands {
             Button("Print…") { selectedPage?.print() }
                 .keyboardShortcut("p")
                 .disabled(selectedPage == nil)
+            Button(store.captureTabID == nil ? "Capture…" : "Cancel Capture") { store.toggleCapture() }
+                .keyboardShortcut("2", modifiers: [.command, .shift])
+                .disabled(selectedPage == nil)
         }
         CommandGroup(after: .toolbar) {
             // ⌘= rather than ⌘+, so it works without Shift, as in Chrome.

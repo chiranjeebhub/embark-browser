@@ -282,6 +282,23 @@ struct LibraryTests {
         #expect(drop(400) == SpaceOutline.Drop(space: space.id, folder: nil, anchor: nil, lineY: 181))
     }
 
+    @Test func aCaptureSelectionIsCroppedInThePicturesPixels() {
+        let view = CGSize(width: 800, height: 600)
+        #expect(Capture.selection(from: CGPoint(x: 300, y: 200), to: CGPoint(x: 100, y: 50), in: view)
+            == CGRect(x: 100, y: 50, width: 200, height: 150))
+        // A click, or a drag too small to mean an area, is the whole page.
+        #expect(Capture.selection(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 103, y: 180), in: view) == nil)
+        // Dragged past the page's edge, it stops at the edge.
+        #expect(Capture.selection(from: CGPoint(x: 700, y: 500), to: CGPoint(x: 900, y: 700), in: view)
+            == CGRect(x: 700, y: 500, width: 100, height: 100))
+        let image = CGSize(width: 1600, height: 1200)
+        #expect(Capture.pixelRect(selection: CGRect(x: 100, y: 50, width: 200, height: 150), viewSize: view, imageSize: image)
+            == CGRect(x: 200, y: 100, width: 400, height: 300))
+        #expect(Capture.pixelRect(selection: nil, viewSize: view, imageSize: image) == CGRect(origin: .zero, size: image))
+        let date = Date(timeIntervalSince1970: 0)
+        #expect(Capture.fileName(at: date, timeZone: TimeZone(identifier: "UTC")!) == "Embark Capture 1970-01-01 at 00.00.00.png")
+    }
+
     @Test func aDraggedCardTakesANeighborsPlacePastHalfway() {
         #expect(SpaceOutline.dropIndex(start: 1, translation: 120, pitch: 260, count: 4) == 1)
         #expect(SpaceOutline.dropIndex(start: 1, translation: 140, pitch: 260, count: 4) == 2)

@@ -180,6 +180,9 @@ typedef NS_ENUM(NSInteger, EMBDownloadState) {
 @property (nonatomic) double zoomFactor;
 - (void)print;
 - (void)showDevTools;
+/// A PNG of the page as it shows now, or nil if it couldn't be made. `completion` runs on the
+/// main thread. One capture at a time: a second one while the first is being made gets nil.
+- (void)captureVisiblePage:(void (^)(NSData * _Nullable png))completion;
 /// Runs in the main frame of every page this browser loads, once it has loaded.
 @property (nonatomic, copy, nullable) NSString *documentScript;
 /// The passkey script, set before the first tab opens. Each frame's renderer runs it before the

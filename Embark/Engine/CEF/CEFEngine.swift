@@ -178,6 +178,10 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     }
     func print() { browser.print() }
     func showDevTools() { browser.showDevTools() }
+    func captureVisiblePage(completion: @escaping @MainActor (Data?) -> Void) {
+        // The bridge answers on the main thread.
+        browser.captureVisiblePage { png in MainActor.assumeIsolated { completion(png) } }
+    }
 
     nonisolated func cefBrowser(_ browser: EMBCEFBrowser, didChangeTitle title: String?) {
         MainActor.assumeIsolated { self.title = title; report() }

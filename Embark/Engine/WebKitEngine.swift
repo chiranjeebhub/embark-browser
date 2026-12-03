@@ -171,6 +171,13 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
         }
     }
 
+    func captureVisiblePage(completion: @escaping @MainActor (Data?) -> Void) {
+        webView.takeSnapshot(with: nil) { image, _ in
+            let png = image?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+            completion(png)
+        }
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         delegate?.page(self, didCrashOutOfMemory: false)
     }

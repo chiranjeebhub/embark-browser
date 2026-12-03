@@ -101,6 +101,8 @@ protocol BrowserPage: AnyObject {
     /// Runs a JavaScript expression in the page's main frame, for reader mode and translation.
     /// `completion` gets its value (awaited if it's a promise) as JSON, or nil if it failed.
     func evaluate(_ script: String, completion: @escaping @MainActor (String?) -> Void)
+    /// A PNG of the page as it shows now, for the capture tool; nil if it can't be made.
+    func captureVisiblePage(completion: @escaping @MainActor (Data?) -> Void)
 }
 
 extension BrowserPage {
@@ -127,6 +129,7 @@ extension BrowserPage {
     func fillLogin(username: String, password: String) {}
     func controlMedia(_ command: MediaCommand) {}
     func evaluate(_ script: String, completion: @escaping @MainActor (String?) -> Void) { completion(nil) }
+    func captureVisiblePage(completion: @escaping @MainActor (Data?) -> Void) { completion(nil) }
 
     /// `evaluate` that gives up after `timeout`, e.g. when the page navigates away first.
     func evaluate(_ script: String, timeout: Duration = .seconds(10)) async -> String? {

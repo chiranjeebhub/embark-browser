@@ -421,6 +421,7 @@ struct PageHost: View {
     /// the window's mouse-downs instead.
     var onClick: (() -> Void)?
     @Environment(PagePool.self) private var pool
+    @Environment(BrowserStore.self) private var store
     /// The Back or Forward arrow while two fingers swipe across the page.
     @State private var swipe: PageSwipeTracker.Swipe?
 
@@ -442,6 +443,10 @@ struct PageHost: View {
                     CrashedPageView(tabID: tab.id, outOfMemory: outOfMemory)
                 }
             }
+            .overlay {
+                if store.captureTabID == tab.id { CaptureOverlay(tabID: tab.id).transition(.opacity) }
+            }
+            .animation(.easeOut(duration: 0.15), value: store.captureTabID == tab.id)
     }
 }
 
