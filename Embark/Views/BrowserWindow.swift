@@ -65,6 +65,20 @@ struct BrowserWindow: View {
                         CommandBar().transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
                 }
+                // The ⌃Tab switcher and toasts are centered over the page, not the window.
+                .overlay {
+                    if let switcher = store.tabSwitcher, let space = store.selectedSpace {
+                        TabSwitcherView(switcher: switcher, space: space)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if let toast = store.toast {
+                        ToastView(toast: toast)
+                            .padding(.top, 14)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy(duration: 0.22), value: store.toast)
                 // With the sidebar hidden, the mini player floats over the page's corner.
                 .overlay(alignment: onRight ? .bottomTrailing : .bottomLeading) {
                     if !showsSidebar && !isPageFullscreen {
@@ -117,19 +131,6 @@ struct BrowserWindow: View {
             sidebarShortcut.map(NSEvent.removeMonitor); sidebarShortcut = nil
             switcherMonitor.map(NSEvent.removeMonitor); switcherMonitor = nil
         }
-        .overlay {
-            if let switcher = store.tabSwitcher, let space = store.selectedSpace {
-                TabSwitcherView(switcher: switcher, space: space)
-            }
-        }
-        .overlay(alignment: .top) {
-            if let toast = store.toast {
-                ToastView(toast: toast)
-                    .padding(.top, 18)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.snappy(duration: 0.22), value: store.toast)
     }
 
     /// A page on screen is showing a video (or other element) full screen.
@@ -566,9 +567,9 @@ private struct PageLoadingGlow: View {
     var body: some View {
         let isLoading = pool.loadingProgress[tabID] != nil
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 2)
-            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 6).blur(radius: 8)
-                .opacity(pulse ? 0.9 : 0.45)
+            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 3)
+            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 10).blur(radius: 10)
+                .opacity(pulse ? 1 : 0.55)
         }
         .opacity(isLoading ? 1 : 0)
         .animation(.easeOut(duration: isLoading ? 0.15 : 0.45), value: isLoading)
