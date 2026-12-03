@@ -122,13 +122,21 @@ struct LibraryRail: View {
 
 /// The Library's Spaces section fills the window, as in Arc: the rail, then every space as a
 /// tall card in its own theme, listing its folders and tabs. Click a tab or a card's name to
-/// go there; drag a card by its handle to reorder the spaces.
+/// go there; drag a card by its name or handle to reorder the spaces, and drag a tab to
+/// another place in its card or onto another card to move it to that space.
 struct LibrarySpacesWindow: View {
     let theme: SpaceTheme
     @Environment(BrowserStore.self) private var store
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     /// The card being dragged, where it started in the row, and how far the pointer has moved.
     @State private var dragging: (id: Space.ID, startIndex: Int, translation: CGFloat)?
+    @Environment(PagePool.self) private var pool
+    /// The tab being dragged and where the pointer is on the board.
+    @State private var tabDrag: (item: SpaceOutline.Item, location: CGPoint)?
+    @State private var rows: [UUID: SpaceOutline.Row] = [:]
+    @State private var cards: [Space.ID: CGRect] = [:]
+
+    fileprivate static let board = "library-spaces-board"
 
     private static let cardWidth: CGFloat = 240
     private static let cardSpacing: CGFloat = 20
@@ -140,8 +148,17 @@ struct LibrarySpacesWindow: View {
                 HStack(spacing: Self.cardSpacing) {
                     ForEach(store.spaces) { space in
                         SpaceCard(space: space, isDragging: dragging?.id == space.id,
-                                  onDragChanged: { drag(space.id, by: $0) }, onDragEnded: endDrag)
+                                  draggedTab: tabDrag?.item.id,
+                                  onDragChanged: { drag(space.id, by: $0) }, onDragEnded: endDrag,
+                                  onTabDragChanged: { item, location in tabDrag = (item, location) },
+                                  onTabDragEnded: endTabDrag)
                             .frame(width: Self.cardWidth)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: BoardCardFrames.self,
+                                                           value: [space.id: proxy.frame(in: .named(Self.board))])
+                                }
+                            }
                             .offset(x: offset(for: space.id))
                             .zIndex(dragging?.id == space.id ? 1 : 0)
                     }
@@ -154,7 +171,65 @@ struct LibrarySpacesWindow: View {
             if sidebarSide == .right { LibraryRail() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onPreferenceChange(BoardRowFrames.self) { rows = $0 }
+        .onPreferenceChange(BoardCardFrames.self) { cards = $0 }
+        .overlay { tabDragOverlay }
+        .coordinateSpace(.named(Self.board))
         .background { ThemeBackground(theme: theme).ignoresSafeArea() }
+    }
+
+    /// Where the dragged tab would land: in the card under the pointer, by the row it's over.
+    private var tabDrop: SpaceOutline.Drop? {
+        guard let tabDrag, let card = cards.first(where: { $0.value.contains(tabDrag.location) }),
+              let space = store.spaces.first(where: { $0.id == card.key }) else { return nil }
+        return SpaceOutline.drop(of: tabDrag.item.id, atY: tabDrag.location.y, rows: Array(rows.values), in: space)
+    }
+
+    /// The tab under the pointer as it's carried, and the mark where it will land: a line
+    /// between rows, or the folder it goes into lit up.
+    @ViewBuilder private var tabDragOverlay: some View {
+        if let tabDrag {
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let drop = tabDrop, let card = cards[drop.space] {
+                    if let lineY = drop.lineY {
+                        Capsule().fill(.white.opacity(0.9))
+                            .frame(width: max(card.width - 36, 0), height: 2)
+                            .shadow(color: .black.opacity(0.3), radius: 1)
+                            .position(x: card.midX, y: lineY)
+                    } else if let folder = drop.folder, let frame = rows[folder]?.frame {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(.white.opacity(0.8), lineWidth: 1.5)
+                            .frame(width: frame.width, height: max(frame.height - 2 * TabListLayout.highlightInset, 0))
+                            .position(x: frame.midX, y: frame.midY)
+                    }
+                }
+                HStack(spacing: 8) {
+                    if case .tab(let url, _) = tabDrag.item.kind { FaviconView(url: url, size: 18) }
+                    Text(tabDrag.item.title).lineLimit(1).font(.system(size: 13))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 9)
+                .frame(width: 200, height: 35)
+                .background(.regularMaterial, in: .rect(cornerRadius: 10, style: .continuous))
+                .shadow(color: .black.opacity(0.3), radius: 10, y: 5)
+                .position(x: tabDrag.location.x + 80, y: tabDrag.location.y)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Drops the tab where the mark shows; let go anywhere else and it stays where it was.
+    private func endTabDrag() {
+        let drop = tabDrop, id = tabDrag?.item.id
+        tabDrag = nil
+        guard let drop, let id else { return }
+        var changedProfile = false
+        withAnimation(.snappy(duration: 0.25)) {
+            changedProfile = store.moveTab(id, toSpace: drop.space, folder: drop.folder, before: drop.anchor)
+        }
+        // Its page was signed in as the old space's profile; it loads again as the new one.
+        if changedProfile { pool.close(id) }
     }
 
     /// The dragged card stays under the pointer: its offset is the pointer's travel, less the
@@ -182,13 +257,34 @@ struct LibrarySpacesWindow: View {
     }
 }
 
+/// Where each row of every card is on the board, by the row's tab or folder (or, for the line
+/// between folders and loose tabs, its space).
+private struct BoardRowFrames: PreferenceKey {
+    static let defaultValue: [UUID: SpaceOutline.Row] = [:]
+    static func reduce(value: inout [UUID: SpaceOutline.Row], nextValue: () -> [UUID: SpaceOutline.Row]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+private struct BoardCardFrames: PreferenceKey {
+    static let defaultValue: [Space.ID: CGRect] = [:]
+    static func reduce(value: inout [Space.ID: CGRect], nextValue: () -> [Space.ID: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
 private struct SpaceCard: View {
     let space: Space
     /// The card is being dragged to a new place among the spaces.
     let isDragging: Bool
+    /// The tab being dragged on the board, dimmed where it still sits.
+    let draggedTab: BrowserTab.ID?
     /// How far the pointer has moved sideways since the drag began.
     let onDragChanged: (CGFloat) -> Void
     let onDragEnded: () -> Void
+    /// A tab of this card is dragged: the tab, and where the pointer is on the board.
+    let onTabDragChanged: (SpaceOutline.Item, CGPoint) -> Void
+    let onTabDragEnded: () -> Void
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var systemScheme
@@ -220,6 +316,7 @@ private struct SpaceCard: View {
                     Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
                         .padding(.horizontal, 6)
                         .frame(height: TabListLayout.dividerHeight)
+                        .background { rowFrame(id: space.id, item: nil) }
                     ForEach(SpaceOutline.today(in: space)) { row(for: $0) }
                 }
             }
@@ -313,7 +410,21 @@ private struct SpaceCard: View {
         .padding(.trailing, 9)
         .frame(height: TabListLayout.rowHeight)
         .modifier(BoardRowHover(isOn: item.tabID != nil))
+        .opacity(draggedTab == item.id ? 0.35 : 1)
+        .background { rowFrame(id: item.id, item: item) }
         .onTapGesture { if let id = item.tabID { open(tab: id) } }
+        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(LibrarySpacesWindow.board))
+            .onChanged { if item.tabID != nil { onTabDragChanged(item, $0.location) } }
+            .onEnded { _ in if item.tabID != nil { onTabDragEnded() } })
+    }
+
+    /// Reports where a row is on the board, for working out where a dragged tab would land.
+    private func rowFrame(id: UUID, item: SpaceOutline.Item?) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: BoardRowFrames.self, value: [
+                id: SpaceOutline.Row(space: space.id, item: item, frame: proxy.frame(in: .named(LibrarySpacesWindow.board))),
+            ])
+        }
     }
 
     private func open(tab: BrowserTab.ID?) {

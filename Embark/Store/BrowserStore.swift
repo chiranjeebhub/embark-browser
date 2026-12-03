@@ -166,6 +166,18 @@ final class BrowserStore {
         spaces = SpaceOutline.moving(spaces, id, to: target)
     }
 
+    /// Moves a tab to a space's folder or loose tabs (dragging it between the Library's Spaces
+    /// cards). Returns true if it changed profile, so its page must be closed to load again
+    /// with the new one's logins.
+    @discardableResult
+    func moveTab(_ id: BrowserTab.ID, toSpace target: Space.ID, folder: Folder.ID?, before anchor: BrowserTab.ID?) -> Bool {
+        let from = spaces.first { space in space.tabs.contains { $0.id == id } }
+        let to = spaces.first { $0.id == target }
+        spaces = SpaceOutline.movingTab(spaces, id, to: target, folder: folder, before: anchor)
+        guard let from, let to else { return false }
+        return from.profileID != to.profileID
+    }
+
     /// Shows the Library (and the sidebar, if hidden), on a section if one is given.
     func openLibrary(_ section: LibrarySection? = nil) {
         if let section { librarySection = section }

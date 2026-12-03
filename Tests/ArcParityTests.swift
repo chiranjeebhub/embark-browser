@@ -233,6 +233,55 @@ struct LibraryTests {
         #expect(SpaceOutline.moving(spaces, spaces[1].id, to: spaces[1].id).map(\.name) == ["A", "B", "C"])
     }
 
+    @Test func aTabDraggedToAnotherCardMovesToThatSpace() {
+        var work = Space(name: "Work", tint: .blue, profileID: UUID())
+        var home = Space(name: "Home", tint: .blue, profileID: UUID())
+        let folder = Folder(name: "Docs")
+        home.folders = [folder]
+        let a = BrowserTab(title: "A", url: URL(string: "https://a.com")!)
+        let b = BrowserTab(title: "B", url: URL(string: "https://b.com")!)
+        let c = BrowserTab(title: "C", url: URL(string: "https://c.com")!)
+        work.tabs = [a, b]
+        work.selectedTabID = a.id
+        home.tabs = [c]
+        var spaces = SpaceOutline.movingTab([work, home], a.id, to: home.id, folder: nil, before: c.id)
+        #expect(spaces[0].tabs.map(\.title) == ["B"])
+        #expect(spaces[0].selectedTabID == b.id)
+        #expect(spaces[1].tabs.map(\.title) == ["A", "C"])
+        spaces = SpaceOutline.movingTab(spaces, b.id, to: home.id, folder: folder.id, before: nil)
+        #expect(spaces[0].tabs.isEmpty)
+        #expect(spaces[1].tabs.first { $0.id == b.id }?.folderID == folder.id)
+        // Within a card it only changes place; onto itself, nothing.
+        spaces = SpaceOutline.movingTab(spaces, c.id, to: home.id, folder: nil, before: a.id)
+        #expect(SpaceOutline.today(in: spaces[1]).map(\.title) == ["C", "A"])
+        #expect(SpaceOutline.movingTab(spaces, c.id, to: home.id, folder: nil, before: c.id) == spaces)
+    }
+
+    @Test func aDropLandsBeforeOrAfterTheRowUnderThePointer() {
+        var space = Space(name: "Work", tint: .blue, profileID: UUID())
+        let folder = Folder(name: "Docs")
+        space.folders = [folder]
+        var inFolder = BrowserTab(title: "A", url: URL(string: "https://a.com")!)
+        inFolder.folderID = folder.id
+        let b = BrowserTab(title: "B", url: URL(string: "https://b.com")!)
+        let c = BrowserTab(title: "C", url: URL(string: "https://c.com")!)
+        space.tabs = [inFolder, b, c]
+        let pinned = SpaceOutline.pinned(in: space), today = SpaceOutline.today(in: space)
+        func row(_ item: SpaceOutline.Item?, _ y: CGFloat, _ height: CGFloat = 40) -> SpaceOutline.Row {
+            SpaceOutline.Row(space: space.id, item: item, frame: CGRect(x: 0, y: y, width: 200, height: height))
+        }
+        let rows = [row(pinned[0], 0), row(pinned[1], 41), row(nil, 82, 17), row(today[0], 100), row(today[1], 141)]
+        let dragged = UUID()
+        func drop(_ y: CGFloat) -> SpaceOutline.Drop { SpaceOutline.drop(of: dragged, atY: y, rows: rows, in: space) }
+        #expect(drop(10) == SpaceOutline.Drop(space: space.id, folder: folder.id, anchor: nil, lineY: nil))
+        #expect(drop(50) == SpaceOutline.Drop(space: space.id, folder: folder.id, anchor: inFolder.id, lineY: 41))
+        #expect(drop(75) == SpaceOutline.Drop(space: space.id, folder: folder.id, anchor: nil, lineY: 81))
+        #expect(drop(90) == SpaceOutline.Drop(space: space.id, folder: nil, anchor: b.id, lineY: 99))
+        #expect(drop(130) == SpaceOutline.Drop(space: space.id, folder: nil, anchor: c.id, lineY: 140))
+        #expect(drop(170) == SpaceOutline.Drop(space: space.id, folder: nil, anchor: nil, lineY: 181))
+        #expect(drop(400) == SpaceOutline.Drop(space: space.id, folder: nil, anchor: nil, lineY: 181))
+    }
+
     @Test func aDraggedCardTakesANeighborsPlacePastHalfway() {
         #expect(SpaceOutline.dropIndex(start: 1, translation: 120, pitch: 260, count: 4) == 1)
         #expect(SpaceOutline.dropIndex(start: 1, translation: 140, pitch: 260, count: 4) == 2)

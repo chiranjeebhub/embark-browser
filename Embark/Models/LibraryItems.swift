@@ -122,6 +122,8 @@ enum SpaceOutline {
         let title: String
         let depth: Int
         let kind: Kind
+        /// The folder a tab is in; nil for loose tabs and for folders themselves.
+        var folderID: Folder.ID?
 
         /// The tab to open on a click; folders have none.
         var tabID: BrowserTab.ID? {
@@ -148,7 +150,8 @@ enum SpaceOutline {
     }
 
     private static func item(_ tab: BrowserTab, depth: Int) -> Item {
-        Item(id: tab.id, title: tab.displayTitle, depth: depth, kind: .tab(url: tab.url, isUnloaded: tab.isUnloaded == true))
+        Item(id: tab.id, title: tab.displayTitle, depth: depth, kind: .tab(url: tab.url, isUnloaded: tab.isUnloaded == true),
+             folderID: tab.folderID)
     }
 
     /// Where a card that started at `start` belongs after being dragged `translation` points
@@ -168,6 +171,78 @@ enum SpaceOutline {
         var spaces = spaces
         let space = spaces.remove(at: from)
         spaces.insert(space, at: to)
+        return spaces
+    }
+
+    /// A row of a Spaces card and where it is on the board: a folder, a tab, or (with no item)
+    /// the line between a card's folders and its loose tabs.
+    struct Row: Equatable {
+        let space: Space.ID
+        let item: Item?
+        let frame: CGRect
+    }
+
+    /// Where a tab dragged over a Spaces card would land.
+    struct Drop: Equatable {
+        let space: Space.ID
+        /// The folder it goes into; nil for the loose tabs.
+        let folder: Folder.ID?
+        /// The tab it goes before; nil for the end of the folder or of the loose tabs.
+        let anchor: BrowserTab.ID?
+        /// Where the line marking the spot is drawn; nil when it lands on a folder's own row,
+        /// which lights up instead.
+        let lineY: CGFloat?
+    }
+
+    /// Where a tab dropped at height `y` over a space's card lands: on a folder's row, into
+    /// the folder; on a tab's upper half, before it; on its lower half, after it; on the
+    /// dividing line, first among the loose tabs; below everything, last.
+    static func drop(of dragged: BrowserTab.ID, atY y: CGFloat, rows: [Row], in space: Space) -> Drop {
+        let rows = rows.filter { $0.space == space.id }.sorted { $0.frame.minY < $1.frame.minY }
+        func distance(_ row: Row) -> CGFloat { max(row.frame.minY - y, y - row.frame.maxY, 0) }
+        guard let nearest = rows.min(by: { distance($0) < distance($1) }), let last = rows.last,
+              y <= last.frame.maxY + 4 else {
+            return Drop(space: space.id, folder: nil, anchor: nil, lineY: rows.last?.frame.maxY)
+        }
+        guard let item = nearest.item else {
+            let first = space.tabs.first { $0.folderID == nil && $0.id != dragged }
+            return Drop(space: space.id, folder: nil, anchor: first?.id, lineY: nearest.frame.maxY)
+        }
+        if case .folder = item.kind {
+            return Drop(space: space.id, folder: item.id, anchor: nil, lineY: nil)
+        }
+        if y < nearest.frame.midY {
+            return Drop(space: space.id, folder: item.folderID, anchor: item.id, lineY: nearest.frame.minY)
+        }
+        let after = space.tabs.firstIndex { $0.id == item.id }.flatMap { index in
+            space.tabs[(index + 1)...].first { $0.folderID == item.folderID && $0.id != dragged }
+        }
+        return Drop(space: space.id, folder: item.folderID, anchor: after?.id, lineY: nearest.frame.maxY)
+    }
+
+    /// The spaces with a tab moved into a folder (or the loose tabs) of the space `target`,
+    /// before `anchor` or last. Leaving a space, it leaves any split there, and that space
+    /// selects another tab if it was the selected one.
+    static func movingTab(_ spaces: [Space], _ id: BrowserTab.ID, to target: Space.ID,
+                          folder: Folder.ID?, before anchor: BrowserTab.ID?) -> [Space] {
+        guard anchor != id, let from = spaces.firstIndex(where: { space in space.tabs.contains { $0.id == id } }),
+              let to = spaces.firstIndex(where: { $0.id == target }) else { return spaces }
+        var spaces = spaces
+        if from != to, let index = spaces[from].tabs.firstIndex(where: { $0.id == id }) {
+            let tab = spaces[from].tabs.remove(at: index)
+            spaces[from].splits = spaces[from].splits?.compactMap { split in
+                var split = split
+                split.tabIDs.removeAll { $0 == id }
+                guard split.tabIDs.count >= 2 else { return nil }
+                split.evenOut()
+                return split
+            }
+            if spaces[from].selectedTabID == id {
+                spaces[from].selectedTabID = spaces[from].tabs.first { $0.isUnloaded != true }?.id
+            }
+            spaces[to].tabs.append(tab)
+        }
+        spaces[to].moveTabs([id], to: folder, before: anchor)
         return spaces
     }
 }
