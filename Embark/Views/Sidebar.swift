@@ -6,8 +6,14 @@ struct Sidebar: View {
     @State private var swipe = SpaceSwipeTracker()
     @State private var width: CGFloat = Sidebar.standardWidth
 
-    /// Arc's sidebar width.
+    /// Arc's sidebar width, which is also where a double-click on the edge puts it back.
     static let standardWidth: CGFloat = 270
+    /// How far the sidebar can be dragged narrower or wider.
+    static let widthRange: ClosedRange<CGFloat> = 200...480
+
+    static func clampedWidth(_ width: Double) -> CGFloat {
+        min(max(CGFloat(width), widthRange.lowerBound), widthRange.upperBound)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -442,7 +448,11 @@ private struct FavoritesGrid: View {
     @State private var placeholder: Int?
     @State private var width: CGFloat = 0
 
-    private static let columns = 4
+    /// The narrowest a tile gets before a row loses a column: four fit at the standard width,
+    /// fewer as the sidebar narrows and more as it widens, as in Arc.
+    private static let minTileWidth: CGFloat = 52
+
+    private var columns: Int { FavoriteLayout.columns(forWidth: width, minTile: Self.minTileWidth, spacing: Self.spacing) }
     private static let spacing: CGFloat = 8
     private static let tileHeight: CGFloat = 47
 
@@ -468,7 +478,7 @@ private struct FavoritesGrid: View {
     }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: Self.columns),
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: columns),
                   spacing: Self.spacing) {
             ForEach(slots) { slot in
                 switch slot {
@@ -530,10 +540,11 @@ private struct FavoritesGrid: View {
 
     /// The insertion point nearest the pointer: between tiles, row by row.
     private func dropIndex(at point: CGPoint) -> Int {
-        let tileWidth = (width - Self.spacing * CGFloat(Self.columns - 1)) / CGFloat(Self.columns)
+        let columns = self.columns
+        let tileWidth = (width - Self.spacing * CGFloat(columns - 1)) / CGFloat(columns)
         let column = Int(((point.x + Self.spacing / 2) / (tileWidth + Self.spacing)).rounded())
         let row = Int(max(point.y, 0) / (Self.tileHeight + Self.spacing))
-        return min(row * Self.columns + min(max(column, 0), Self.columns), staying.count)
+        return min(row * columns + min(max(column, 0), columns), staying.count)
     }
 
     private struct DropHandler: DropDelegate {

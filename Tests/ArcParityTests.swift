@@ -88,6 +88,15 @@ struct ArcParityTests {
         #expect(switcher.selectedID == space.tabs[2].id)
     }
 
+    @Test func favoritesReflowAsTheSidebarResizes() {
+        // Grid width is the sidebar minus its two 8pt margins.
+        #expect(FavoriteLayout.columns(forWidth: 270 - 16, minTile: 52, spacing: 8) == 4)
+        #expect(FavoriteLayout.columns(forWidth: 205 - 16, minTile: 52, spacing: 8) == 3)
+        #expect(FavoriteLayout.columns(forWidth: 200 - 16, minTile: 52, spacing: 8) == 3)
+        #expect(FavoriteLayout.columns(forWidth: 480 - 16, minTile: 52, spacing: 8) == 7)
+        #expect(FavoriteLayout.columns(forWidth: 0, minTile: 52, spacing: 8) == 4)
+    }
+
     @Test func copyToastSaysWhenTrackersWereRemoved() {
         let plain = URL(string: "https://example.com/a")!
         #expect(Toast.copiedURL(original: plain, copied: plain).message == "Copied Current URL")

@@ -19,6 +19,7 @@ struct BrowserWindow: View {
 
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     @AppStorage(PreferenceKey.peeksAtEdge) private var peeksAtEdge = true
+    @AppStorage(PreferenceKey.sidebarWidth) private var sidebarWidth = Double(Sidebar.standardWidth)
 
     /// The page card's margin from the window, and its corners: small and square-ish, as in Arc.
     static let pageInset: CGFloat = 10
@@ -32,7 +33,12 @@ struct BrowserWindow: View {
 
     private var pinnedSidebar: some View {
         Sidebar()
-            .frame(width: Sidebar.standardWidth)
+            .frame(width: Sidebar.clampedWidth(sidebarWidth))
+            // Drag the edge next to the page to resize, as in Arc; double-click it to reset.
+            .overlay(alignment: sidebarSide == .right ? .leading : .trailing) {
+                SidebarResizeHandle(width: $sidebarWidth, growsRightward: sidebarSide != .right)
+                    .offset(x: sidebarSide == .right ? -4 : 4)
+            }
             .transition(.move(edge: sidebarEdge).combined(with: .opacity))
     }
 
@@ -167,7 +173,7 @@ struct BrowserWindow: View {
             // pinned; its traffic lights sit at the same spot relative to the card.
             Sidebar()
                 .padding(.bottom, 4)
-                .frame(width: Sidebar.standardWidth)
+                .frame(width: Sidebar.clampedWidth(sidebarWidth))
                 .frame(maxHeight: .infinity)
                 .background {
                     // Concentric with the ~17pt window corner at this inset.
@@ -574,6 +580,44 @@ private struct PageLoadingGlow: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// An invisible strip on the sidebar's edge by the page: dragging it resizes the sidebar, and a
+/// double-click puts it back to the standard width. The pointer turns into a resize arrow over it.
+private struct SidebarResizeHandle: View {
+    @Binding var width: Double
+    /// True when the sidebar is on the left, so dragging right makes it wider.
+    let growsRightward: Bool
+    @State private var startWidth: Double?
+    @State private var isHovering = false
+
+    var body: some View {
+        Color.clear
+            .frame(width: 8)
+            .frame(maxHeight: .infinity)
+            .contentShape(.rect)
+            .onHover { hovering in
+                guard hovering != isHovering else { return }
+                isHovering = hovering
+                if hovering { NSCursor.resizeLeftRight.push() } else if startWidth == nil { NSCursor.pop() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let start = startWidth ?? Double(Sidebar.clampedWidth(width))
+                        if startWidth == nil { startWidth = start }
+                        let delta = value.translation.width * (growsRightward ? 1 : -1)
+                        width = Double(Sidebar.clampedWidth(start + delta))
+                    }
+                    .onEnded { _ in
+                        startWidth = nil
+                        if !isHovering { NSCursor.pop() }
+                    }
+            )
+            .onTapGesture(count: 2) {
+                withAnimation(.snappy(duration: 0.2)) { width = Double(Sidebar.standardWidth) }
+            }
     }
 }
 

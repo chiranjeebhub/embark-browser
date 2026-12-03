@@ -68,3 +68,13 @@ enum SidebarName {
         return trimmed.isEmpty ? nil : trimmed
     }
 }
+
+/// How many favorite tiles fit across the sidebar.
+enum FavoriteLayout {
+    /// As many tiles at least `minTile` wide as fit, never fewer than two. Before the grid has
+    /// been measured (width 0), four, as at the standard width.
+    static func columns(forWidth width: CGFloat, minTile: CGFloat, spacing: CGFloat) -> Int {
+        guard width > 0 else { return 4 }
+        return max(2, Int((width + spacing) / (minTile + spacing)))
+    }
+}

@@ -7,6 +7,8 @@ enum PreferenceKey {
     static let archiveAfter = "archiveAfter"
     static let sidebarSide = "sidebarSide"
     static let showsAddressPill = "showsAddressPill"
+    /// The sidebar's width, set by dragging its edge.
+    static let sidebarWidth = "sidebarWidth"
     static let peeksAtEdge = "peeksAtEdge"
     static let newSpaceTheme = "newSpaceTheme"
     static let blocksThirdPartyCookies = "blocksThirdPartyCookies"
