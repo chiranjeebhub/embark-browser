@@ -48,12 +48,9 @@ struct ShortcutsTests {
     }
 
     @Test func onlyAnUnusedBrowserGetsTheWelcome() {
-        var space = Space(name: "Personal", tint: .blue, profileID: UUID())
-        #expect(Welcome.isFirstRun(seen: false, spaces: [space]))
-        #expect(!Welcome.isFirstRun(seen: true, spaces: [space]))
-        #expect(!Welcome.isFirstRun(seen: false, spaces: [space, space]))
-        space.tabs = [BrowserTab(title: "A", url: URL(string: "https://a.com")!)]
-        #expect(!Welcome.isFirstRun(seen: false, spaces: [space]))
+        #expect(Welcome.isFirstRun(seen: false, isFirstLaunch: true))
+        #expect(!Welcome.isFirstRun(seen: true, isFirstLaunch: true))
+        #expect(!Welcome.isFirstRun(seen: false, isFirstLaunch: false))
         #expect(Welcome.Step.hello.previous == nil && Welcome.Step.keys.next == nil)
         // Its keys show whatever the commands' shortcuts are.
         #expect(Welcome.keys.allSatisfy { ShortcutMap().shortcut(for: $0.command) != nil })

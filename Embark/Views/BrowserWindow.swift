@@ -133,7 +133,7 @@ struct BrowserWindow: View {
         .onAppear {
             // Once, in a browser nobody has used yet. Anyone else has seen all they need.
             let defaults = UserDefaults.standard
-            if !store.isPrivate, Welcome.isFirstRun(seen: defaults.bool(forKey: PreferenceKey.hasSeenWelcome), spaces: store.spaces) {
+            if !store.isPrivate, Welcome.isFirstRun(seen: defaults.bool(forKey: PreferenceKey.hasSeenWelcome), isFirstLaunch: store.library.isFirstLaunch) {
                 store.showsWelcome = true
             } else if !store.isPrivate {
                 defaults.set(true, forKey: PreferenceKey.hasSeenWelcome)

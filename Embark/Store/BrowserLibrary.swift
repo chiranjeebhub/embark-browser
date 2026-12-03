@@ -90,7 +90,11 @@ final class BrowserLibrary {
         if waiting { Self.writer.sync(execute: write) } else { Self.writer.async(execute: write) }
     }
 
+    /// Nothing was saved yet when Embark opened: this is its first launch.
+    private(set) var isFirstLaunch = false
+
     private func seed() {
+        isFirstLaunch = true
         isLoading = true
         let personal = Profile(name: "Personal", tint: .purple)
         let work = Profile(name: "Work", tint: .blue)

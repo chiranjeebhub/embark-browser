@@ -44,10 +44,9 @@ enum Welcome {
         (.library, "Downloads, media, spaces and archived tabs"),
     ]
 
-    /// Only a browser nobody has used yet gets the welcome: one space with nothing in it.
-    /// Someone updating from an earlier version goes straight to their tabs.
-    static func isFirstRun(seen: Bool, spaces: [Space]) -> Bool {
-        guard !seen, spaces.count <= 1 else { return false }
-        return spaces.allSatisfy { $0.tabs.isEmpty && $0.favorites.isEmpty && ($0.recentlyClosed ?? []).isEmpty }
+    /// Only a browser opened for the first time gets the welcome. Someone updating from an
+    /// earlier version, who has spaces saved already, goes straight to their tabs.
+    static func isFirstRun(seen: Bool, isFirstLaunch: Bool) -> Bool {
+        !seen && isFirstLaunch
     }
 }
