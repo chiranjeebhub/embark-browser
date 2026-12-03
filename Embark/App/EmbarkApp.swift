@@ -389,6 +389,9 @@ struct BrowserCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .control)
             }
         }
+        CommandGroup(replacing: .help) {
+            Button("Welcome to Embark…") { withAnimation(.snappy(duration: 0.25)) { store.showsWelcome = true } }
+        }
         CommandGroup(after: .sidebar) {
             // ⌘S also toggles it; see BrowserWindow.
             Button("Toggle Sidebar") {

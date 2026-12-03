@@ -127,6 +127,18 @@ struct BrowserWindow: View {
             }
         }
         .animation(.snappy(duration: 0.2), value: store.isLibraryOpen && store.librarySection == .spaces)
+        .overlay {
+            if store.showsWelcome { WelcomeView().transition(.opacity) }
+        }
+        .onAppear {
+            // Once, in a browser nobody has used yet. Anyone else has seen all they need.
+            let defaults = UserDefaults.standard
+            if !store.isPrivate, Welcome.isFirstRun(seen: defaults.bool(forKey: PreferenceKey.hasSeenWelcome), spaces: store.spaces) {
+                store.showsWelcome = true
+            } else if !store.isPrivate {
+                defaults.set(true, forKey: PreferenceKey.hasSeenWelcome)
+            }
+        }
         .background { WindowBackground(theme: theme).ignoresSafeArea() }
         .preferredColorScheme(colorScheme(for: theme.appearance))
         .ignoresSafeArea(.container, edges: .top)

@@ -62,6 +62,8 @@ final class BrowserStore {
     var tabSwitcher: TabSwitcher?
     /// A short confirmation over the page, such as "Copied URL".
     var toast: Toast?
+    /// The first-run welcome covers this window.
+    var showsWelcome = false
     /// The tab the capture tool (⇧⌘2) is open over.
     var captureTabID: BrowserTab.ID?
     /// A link opened from a favorite, shown in a card over the page like Arc's Peek. It isn't
