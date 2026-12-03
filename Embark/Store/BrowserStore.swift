@@ -178,6 +178,20 @@ final class BrowserStore {
         return tab
     }
 
+    /// A new, empty note at the top of the tab list, ready to type in.
+    func newNote() {
+        let tab = BrowserTab.newNote()
+        mutateSelectedSpace { space in
+            space.tabs.insert(tab, at: 0)
+            space.selectedTabID = tab.id
+        }
+    }
+
+    func updateNote(_ id: BrowserTab.ID, text: String) {
+        guard let index = spaces.firstIndex(where: { space in space.tabs.contains { $0.id == id } }) else { return }
+        spaces[index].updateNote(id, text: text)
+    }
+
     /// Moves a space to where another one is (dragging a card in the Library's Spaces).
     func moveSpace(_ id: Space.ID, to target: Space.ID) {
         spaces = SpaceOutline.moving(spaces, id, to: target)

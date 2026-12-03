@@ -438,6 +438,15 @@ struct PageHost: View {
     @State private var swipe: PageSwipeTracker.Swipe?
 
     var body: some View {
+        if tab.isNote {
+            NoteView(tab: tab)
+                .simultaneousGesture(TapGesture().onEnded { onClick?() })
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
         PageContainer(tab: tab, profile: profile, onClick: onClick, onSwipe: { swipe = $0 },
                       engineSwitches: pool.engineSwitches)
             .overlay {

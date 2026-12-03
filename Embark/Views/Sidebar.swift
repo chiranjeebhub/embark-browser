@@ -1702,6 +1702,7 @@ private struct NewMenu: View {
             MenuRow(icon: "folder.badge.plus", title: "New Folder", shortcut: "⌥⌘N") { run { store.addFolder() } }
             Divider().padding(.vertical, 3)
             MenuRow(icon: "rectangle.split.2x1", title: "New Split", shortcut: "⌃⇧=") { run { store.startNewSplit() } }
+            MenuRow(icon: "note.text", title: "New Note", shortcut: "⌃N") { run { store.newNote() } }
             MenuRow(icon: "plus", title: "New Tab", shortcut: "⌘T") { run { store.isCommandBarOpen = true } }
         }
         .padding(6)
@@ -1759,7 +1760,9 @@ struct FaviconView: View {
 
     var body: some View {
         Group {
-            if let image = FaviconCache.shared.image(for: url) {
+            if url == Note.url {
+                Image(systemName: "note.text").resizable().scaledToFit().padding(size * 0.08).foregroundStyle(.primary.opacity(0.8))
+            } else if let image = FaviconCache.shared.image(for: url) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
                 // Until the site's own icon arrives: its first letter on a color of its own, so

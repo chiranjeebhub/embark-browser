@@ -61,7 +61,7 @@ struct Shortcut: Codable, Hashable, Sendable {
 
 /// What a keyboard shortcut can be set for in Settings ▸ Shortcuts.
 enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
-    case newTab, openLocation, closeTab, reopenClosedTab, newFolder, addToFavorites
+    case newTab, openLocation, closeTab, reopenClosedTab, newNote, newFolder, addToFavorites
     case nextTab, previousTab, copyURL, copyMarkdownLink, clearToday
     case back, forward, reload, stop, find, findNext, findPrevious
     case zoomIn, zoomOut, actualSize, reader, capture, print, developerTools
@@ -79,7 +79,7 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
 
     var group: Group {
         switch self {
-        case .newTab, .openLocation, .closeTab, .reopenClosedTab, .newFolder, .addToFavorites,
+        case .newTab, .openLocation, .closeTab, .reopenClosedTab, .newNote, .newFolder, .addToFavorites,
              .nextTab, .previousTab, .copyURL, .copyMarkdownLink, .clearToday: .tabs
         case .back, .forward, .reload, .stop, .find, .findNext, .findPrevious,
              .zoomIn, .zoomOut, .actualSize, .reader, .capture, .print, .developerTools: .page
@@ -95,6 +95,7 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
         case .openLocation: "Open location"
         case .closeTab: "Close tab"
         case .reopenClosedTab: "Reopen closed tab"
+        case .newNote: "New note"
         case .newFolder: "New folder"
         case .addToFavorites: "Add to favorites"
         case .nextTab: "Next tab"
@@ -137,6 +138,7 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
         case .openLocation: Shortcut("l")
         case .closeTab: Shortcut("w")
         case .reopenClosedTab: Shortcut("t", [.command, .shift])
+        case .newNote: Shortcut("n", .control)
         case .newFolder: Shortcut("n", [.command, .option])
         case .addToFavorites: Shortcut("d")
         case .nextTab: Shortcut("down", [.command, .option])

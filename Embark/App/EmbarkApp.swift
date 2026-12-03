@@ -279,6 +279,8 @@ struct BrowserCommands: Commands {
                 }
             }
                 .keyboardShortcut(key(.openLocation))
+            Button("New Note") { store.newNote() }
+                .keyboardShortcut(key(.newNote))
             Button("New Folder") { store.addFolder() }
                 .keyboardShortcut(key(.newFolder))
             Button("Close Tab") {

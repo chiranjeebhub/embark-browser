@@ -55,4 +55,27 @@ struct ShortcutsTests {
         // Its keys show whatever the commands' shortcuts are.
         #expect(Welcome.keys.allSatisfy { ShortcutMap().shortcut(for: $0.command) != nil })
     }
+
+    @Test func aNoteIsNamedByItsFirstLineAndIsNeverArchived() {
+        #expect(Note.title(for: "") == Note.untitled)
+        #expect(Note.title(for: "\n  \n  Groceries  \nmilk") == "Groceries")
+        #expect(Note.title(for: String(repeating: "a", count: 100)).count == 60)
+        var space = Space(name: "Personal", tint: .blue, profileID: UUID())
+        var note = BrowserTab.newNote()
+        note.lastActive = .distantPast
+        var page = BrowserTab(title: "A", url: URL(string: "https://a.com")!)
+        page.lastActive = .distantPast
+        space.tabs = [note, page]
+        space.updateNote(note.id, text: "Ideas\nfirst")
+        #expect(space.tabs[0].title == "Ideas" && space.tabs[0].note == "Ideas\nfirst")
+        // Typing in a page's tab does nothing.
+        space.updateNote(page.id, text: "x")
+        #expect(space.tabs[1].note == nil)
+        space.tabs[0].lastActive = .distantPast
+        #expect(space.archiveTabs(openedBefore: .now, limit: 10) == [page.id])
+        #expect(space.tabs.map(\.id) == [note.id])
+        // Saved state from before notes still loads.
+        let old = Data(#"{"id":"\#(UUID().uuidString)","title":"A","url":"https://a.com","lastActive":0}"#.utf8)
+        #expect((try? JSONDecoder().decode(BrowserTab.self, from: old))?.isNote == false)
+    }
 }

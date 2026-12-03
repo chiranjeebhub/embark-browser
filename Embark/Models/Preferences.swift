@@ -129,7 +129,8 @@ extension Space {
     mutating func archiveTabs(openedBefore cutoff: Date, keeping: Set<BrowserTab.ID> = [], limit: Int) -> [BrowserTab.ID] {
         let inSplits = Set((splits ?? []).flatMap(\.tabIDs))
         let archived = tabs.filter { tab in
-            tab.folderID == nil && tab.lastActive < cutoff && tab.id != selectedTabID
+            // Notes are kept until they're closed by hand.
+            tab.folderID == nil && !tab.isNote && tab.lastActive < cutoff && tab.id != selectedTabID
                 && !inSplits.contains(tab.id) && !keeping.contains(tab.id)
         }
         guard !archived.isEmpty else { return [] }

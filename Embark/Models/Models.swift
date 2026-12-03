@@ -39,6 +39,8 @@ struct BrowserTab: Identifiable, Codable, Hashable {
     /// A name given in the sidebar, shown instead of the page's title. Optional so older
     /// saved state loads.
     var customTitle: String?
+    /// The words of a note (see Note); nil for a page. Optional so older saved state loads.
+    var note: String?
 
     /// What the sidebar, switcher and command bar call the tab.
     var displayTitle: String { customTitle ?? title }
