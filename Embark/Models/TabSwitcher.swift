@@ -95,6 +95,8 @@ enum TabListLayout {
     static let rowHeight: CGFloat = 40
     static let spacing: CGFloat = 1
     static let dividerHeight: CGFloat = 17
+    /// Row highlights are 35pt tall inside the 40pt rows, leaving Arc's ~6pt between them.
+    static let highlightInset: CGFloat = 2.5
 
     /// Where a point `y` from the list's top falls among the rows, as a row index with a
     /// fraction (2.5 is halfway down the third row). The name, divider and New Tab aren't

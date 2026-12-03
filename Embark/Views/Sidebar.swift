@@ -37,7 +37,7 @@ struct Sidebar: View {
         }
         // Same side margin as the traffic lights' left inset.
         .padding(.horizontal, Self.margin)
-        .padding(.bottom, 6)
+        .padding(.bottom, 3)
         .environment(\.sidebarIsCompact, width < Self.compactWidth)
         .environment(\.sidebarIsHovered, isHovered)
         .contentShape(.rect)
@@ -400,6 +400,7 @@ struct SelectedRowBackground: View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(Color.selectedRow(colorScheme))
             .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.12), radius: 1.5, y: 0.5)
+            .padding(.vertical, TabListLayout.highlightInset)
             .matchedGeometryEffect(id: "selected-tab", in: namespace)
     }
 }
@@ -1113,10 +1114,17 @@ private struct FolderRow: View {
             }
             Spacer(minLength: 0)
             if hovering && !isRenaming {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
+                // A button of its own, so a click on the arrow always opens or closes the folder.
+                Button { toggle() } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
+                        .frame(width: 22, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, -6)
             }
         }
         .padding(.horizontal, 9)
@@ -1127,6 +1135,7 @@ private struct FolderRow: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5))
             } else {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? Color.hoveredRow(colorScheme) : .clear)
+                    .padding(.vertical, TabListLayout.highlightInset)
             }
         }
         .contentShape(.rect)
@@ -1278,6 +1287,7 @@ private struct TabRow: View {
                 SelectedRowBackground(namespace: namespace)
             } else if isMarked || hovering {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.hoveredRow(colorScheme))
+                    .padding(.vertical, TabListLayout.highlightInset)
             }
         }
         .contentShape(.rect)
