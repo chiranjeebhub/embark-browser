@@ -71,10 +71,20 @@ enum SidebarName {
 
 /// How many favorite tiles fit across the sidebar.
 enum FavoriteLayout {
-    /// As many tiles at least `minTile` wide as fit, never fewer than two. Before the grid has
+    /// Arc never shows more than four across; a wider sidebar makes the tiles wider.
+    static let maxColumns = 4
+
+    /// As many tiles at least `minTile` wide as fit, between two and four. Before the grid has
     /// been measured (width 0), four, as at the standard width.
     static func columns(forWidth width: CGFloat, minTile: CGFloat, spacing: CGFloat) -> Int {
-        guard width > 0 else { return 4 }
-        return max(2, Int((width + spacing) / (minTile + spacing)))
+        guard width > 0 else { return maxColumns }
+        return min(maxColumns, max(2, Int((width + spacing) / (minTile + spacing))))
+    }
+}
+
+extension Space {
+    /// The tabs Arc's Clear closes: everything below the divider that isn't in a folder.
+    var todayTabIDs: [BrowserTab.ID] {
+        tabs.filter { $0.folderID == nil }.map(\.id)
     }
 }

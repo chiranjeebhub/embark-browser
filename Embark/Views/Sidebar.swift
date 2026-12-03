@@ -8,8 +8,10 @@ struct Sidebar: View {
 
     /// Arc's sidebar width, which is also where a double-click on the edge puts it back.
     static let standardWidth: CGFloat = 270
-    /// How far the sidebar can be dragged narrower or wider.
-    static let widthRange: ClosedRange<CGFloat> = 200...480
+    /// How far the sidebar can be dragged narrower or wider: Arc's range.
+    static let widthRange: ClosedRange<CGFloat> = 165...500
+    /// Below this, the address pill drops its buttons.
+    static let compactWidth: CGFloat = 230
 
     static func clampedWidth(_ width: Double) -> CGFloat {
         min(max(CGFloat(width), widthRange.lowerBound), widthRange.upperBound)
@@ -34,6 +36,7 @@ struct Sidebar: View {
         // Same side margin as the traffic lights' left inset.
         .padding(.horizontal, Self.margin)
         .padding(.bottom, 6)
+        .environment(\.sidebarIsCompact, width < Self.compactWidth)
         .overlayPreferenceValue(AddressPillBoundsKey.self) { anchor in
             if store.isEditingAddress, let anchor { addressEditor(at: anchor) }
         }
@@ -101,14 +104,58 @@ private struct SpaceContent: View {
                 AddressPill(tab: space.pageTab(space.selectedTabID), profile: store.profile(for: space))
             }
             FavoritesGrid(favorites: space.favorites)
-            // Arc's hairline between pinned and today's tabs, inset from the sidebar's edges.
-            Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
-                .padding(.horizontal, 6)
-                .padding(.vertical, -4)
+            TodayDivider(space: space)
             TabList(space: space)
         }
         .padding(.top, 5)
     }
+}
+
+/// Arc's hairline between pinned and today's tabs, inset from the sidebar's edges, with Clear
+/// at its end to close today's tabs.
+private struct TodayDivider: View {
+    let space: Space
+    @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
+            if !space.todayTabIDs.isEmpty {
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) {
+                        for id in store.clearToday() { pool.close(id) }
+                    }
+                } label: {
+                    Label("Clear", systemImage: "arrow.down")
+                        .labelStyle(ClearLabelStyle())
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary.opacity(hovering ? 0.75 : 0.4))
+                        .fixedSize()
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help("Close today's tabs (⇧⌘K)")
+                .transition(.opacity)
+            }
+        }
+        .frame(height: 12)
+        .padding(.horizontal, 6)
+        .padding(.vertical, -4)
+    }
+
+    private struct ClearLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 2) { configuration.icon; configuration.title }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The sidebar has been dragged narrow, so controls make room for the page's name.
+    @Entry var sidebarIsCompact = false
 }
 
 extension Animation {
@@ -155,28 +202,46 @@ private struct NavigationRow: View {
     var body: some View {
         let page = pool.existingPage(for: store.selectedTab?.id)
         let _ = pool.revision
+        let isLoading = store.selectedTab.map { pool.loadingProgress[$0.id] != nil } ?? false
         // Shares the title bar row with the traffic lights, on their center line (15.5pt).
-        HStack(spacing: 10) {
-            Button { withAnimation(.sidebar) { store.isSidebarVisible.toggle() } } label: {
-                Image(systemName: sidebarSide == .left ? "sidebar.left" : "sidebar.right")
-            }
-            .help(store.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
-            Spacer()
-            Button { page?.goBack() } label: { Image(systemName: "arrow.left") }
-                .disabled(!(page?.canGoBack ?? false))
-            Button { page?.goForward() } label: { Image(systemName: "arrow.right") }
-                .disabled(!(page?.canGoForward ?? false))
-            if let id = store.selectedTab?.id, pool.loadingProgress[id] != nil {
-                Button { page?.stopLoading() } label: { Image(systemName: "xmark") }
-                    .help("Stop")
-            } else {
-                Button { reloadSpins += 1; page?.reload() } label: {
-                    Image(systemName: "arrow.clockwise")
-                        // One turn per reload, as in Arc.
-                        .symbolEffect(.rotate.byLayer, options: .speed(1.6), value: reloadSpins)
+        // In a narrow sidebar, the toggle and reload move into a "…" menu, as in Arc.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                Button { toggleSidebar() } label: {
+                    Image(systemName: sidebarSide == .left ? "sidebar.left" : "sidebar.right")
                 }
-                .disabled(page == nil)
-                .help("Reload")
+                .help(store.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+                Spacer()
+                backForward(page)
+                if isLoading {
+                    Button { page?.stopLoading() } label: { Image(systemName: "xmark") }
+                        .help("Stop")
+                } else {
+                    Button { reloadSpins += 1; page?.reload() } label: {
+                        Image(systemName: "arrow.clockwise")
+                            // One turn per reload, as in Arc.
+                            .symbolEffect(.rotate.byLayer, options: .speed(1.6), value: reloadSpins)
+                    }
+                    .disabled(page == nil)
+                    .help("Reload")
+                }
+            }
+            HStack(spacing: 2) {
+                backForward(page)
+                Menu {
+                    Button(store.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") { toggleSidebar() }
+                    if isLoading {
+                        Button("Stop") { page?.stopLoading() }
+                    } else {
+                        Button("Reload") { page?.reload() }.disabled(page == nil)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .help("More")
+                Spacer(minLength: 0)
             }
         }
         .buttonStyle(SidebarIconButtonStyle())
@@ -185,6 +250,17 @@ private struct NavigationRow: View {
         // reload's glyph ends on the URL pill's right edge. On the right, there are no lights.
         .padding(.leading, sidebarSide == .left ? 64 : -5)
         .padding(.trailing, -5)
+    }
+
+    private func toggleSidebar() {
+        withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
+    }
+
+    @ViewBuilder private func backForward(_ page: (any BrowserPage)?) -> some View {
+        Button { page?.goBack() } label: { Image(systemName: "arrow.left") }
+            .disabled(!(page?.canGoBack ?? false))
+        Button { page?.goForward() } label: { Image(systemName: "arrow.right") }
+            .disabled(!(page?.canGoForward ?? false))
     }
 }
 
@@ -202,6 +278,7 @@ private struct AddressPill: View {
     /// Share shows while the pointer is over the pill, so the site's name has
     /// room the rest of the time (as in Arc).
     @State private var isHovering = false
+    @Environment(\.sidebarIsCompact) private var isCompact
 
     var body: some View {
         let url = tab?.url
@@ -222,18 +299,19 @@ private struct AddressPill: View {
             // Opens the address editor over the pill (see AddressEditor), as in Arc.
             .onTapGesture { store.isEditingAddress = true }
 
-            if let tab, url != nil {
+            // Narrow, the pill shows only the site's name, as in Arc.
+            if let tab, url != nil, !isCompact {
                 PageActionButtons(tabID: tab.id)
             }
             // Copying the address is in the share menu (and ⇧⌘C), so it has no button of its own.
-            if let url, isHovering {
+            if let url, isHovering, !isCompact {
                 ShareButton(url: url)
                     .transition(.opacity)
             }
-            if let profile, pool.supportsExtensions {
+            if let profile, pool.supportsExtensions, !isCompact {
                 ExtensionsButton(profile: profile)
             }
-            if url != nil {
+            if url != nil, !isCompact || isHovering {
                 Button { showsPageInfo = true } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 13))
                 }
@@ -1418,17 +1496,35 @@ private struct BottomBar: View {
                     .help("New")
                     .popover(isPresented: $showsNewMenu, arrowEdge: .top) { NewMenu(isPresented: $showsNewMenu) }
             }
-            HStack(spacing: 8) {
-                // The active marker moves across during a swipe.
-                let progress = store.swipeProgress
-                let neighbor = store.neighborSpace(towardProgress: progress)?.id
-                ForEach(store.spaces) { space in
-                    SpaceGlyph(space: space,
-                               activeAmount: space.id == store.selectedSpaceID ? 1 - abs(progress)
-                                   : space.id == neighbor ? abs(progress) : 0)
+            // When the glyphs don't fit, the other spaces shrink to dots, as in Arc.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    // The active marker moves across during a swipe.
+                    let progress = store.swipeProgress
+                    let neighbor = store.neighborSpace(towardProgress: progress)?.id
+                    ForEach(store.spaces) { space in
+                        SpaceGlyph(space: space,
+                                   activeAmount: space.id == store.selectedSpaceID ? 1 - abs(progress)
+                                       : space.id == neighbor ? abs(progress) : 0)
+                    }
+                }
+                HStack(spacing: 2) {
+                    ForEach(store.spaces) { space in
+                        if space.id == store.selectedSpaceID {
+                            SpaceGlyph(space: space, activeAmount: 1)
+                        } else {
+                            Button { store.selectSpace(space.id) } label: {
+                                Circle().fill(.primary.opacity(0.35)).frame(width: 4, height: 4)
+                                    .frame(width: 10, height: 28)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .help(space.name)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 36)
         }
         .buttonStyle(SidebarIconButtonStyle())
         .frame(height: 38)

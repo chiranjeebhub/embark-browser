@@ -36,8 +36,8 @@ struct BrowserWindow: View {
             .frame(width: Sidebar.clampedWidth(sidebarWidth))
             // Drag the edge next to the page to resize, as in Arc; double-click it to reset.
             .overlay(alignment: sidebarSide == .right ? .leading : .trailing) {
+                // Inside the sidebar's edge: the page's own view would take the pointer past it.
                 SidebarResizeHandle(width: $sidebarWidth, growsRightward: sidebarSide != .right)
-                    .offset(x: sidebarSide == .right ? -4 : 4)
             }
             .transition(.move(edge: sidebarEdge).combined(with: .opacity))
     }
@@ -595,7 +595,7 @@ private struct SidebarResizeHandle: View {
 
     var body: some View {
         Color.clear
-            .frame(width: 8)
+            .frame(width: 7)
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .onHover { hovering in
@@ -616,9 +616,10 @@ private struct SidebarResizeHandle: View {
                         if !isHovering { NSCursor.pop() }
                     }
             )
-            .onTapGesture(count: 2) {
+            // Alongside the drag, which would otherwise take the clicks.
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
                 withAnimation(.snappy(duration: 0.2)) { width = Double(Sidebar.standardWidth) }
-            }
+            })
     }
 }
 

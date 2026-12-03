@@ -92,9 +92,16 @@ struct ArcParityTests {
         // Grid width is the sidebar minus its two 8pt margins.
         #expect(FavoriteLayout.columns(forWidth: 270 - 16, minTile: 52, spacing: 8) == 4)
         #expect(FavoriteLayout.columns(forWidth: 205 - 16, minTile: 52, spacing: 8) == 3)
-        #expect(FavoriteLayout.columns(forWidth: 200 - 16, minTile: 52, spacing: 8) == 3)
-        #expect(FavoriteLayout.columns(forWidth: 480 - 16, minTile: 52, spacing: 8) == 7)
+        #expect(FavoriteLayout.columns(forWidth: 165 - 16, minTile: 52, spacing: 8) == 2)
+        #expect(FavoriteLayout.columns(forWidth: 500 - 16, minTile: 52, spacing: 8) == 4)
         #expect(FavoriteLayout.columns(forWidth: 0, minTile: 52, spacing: 8) == 4)
+    }
+
+    @Test func clearTodayKeepsFolderTabs() {
+        var space = space()
+        let folder = Folder(name: "Work")
+        space.tabs[1].folderID = folder.id
+        #expect(space.todayTabIDs == [space.tabs[0].id, space.tabs[2].id, space.tabs[3].id])
     }
 
     @Test func copyToastSaysWhenTrackersWereRemoved() {

@@ -158,6 +158,16 @@ final class BrowserStore {
         return tab
     }
 
+    /// Arc's Clear: closes the space's tabs below the divider that aren't in a folder. Returns
+    /// their ids, so the pages can be closed too. They go to recently closed like any tab.
+    @discardableResult
+    func clearToday() -> [BrowserTab.ID] {
+        guard let space = selectedSpace else { return [] }
+        let ids = space.todayTabIDs
+        for id in ids { closeTab(id) }
+        return ids
+    }
+
     func closeTab(_ id: BrowserTab.ID) {
         // A favorite's page only unloads; the favorite stays.
         if selectedSpace?.favorite(withPage: id) != nil {

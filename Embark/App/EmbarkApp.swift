@@ -343,6 +343,9 @@ struct BrowserCommands: Commands {
             Button("Copy URL as Markdown") { store.copySelectedURL(markdown: true) }
                 .keyboardShortcut("c", modifiers: [.command, .shift, .option])
             Divider()
+            Button("Clear Today") { for id in store.clearToday() { pool.close(id) } }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+            Divider()
             // ⌃Tab opens the recent-tabs switcher (see BrowserWindow); these walk the list, as in Arc.
             Button("Next Tab") { store.selectTab(offset: 1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
