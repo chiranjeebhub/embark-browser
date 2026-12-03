@@ -712,9 +712,8 @@ private struct TabList: View {
         }
         return firstLoose
     }
-    /// How far each folder level is indented. The guide line sits under the parent folder's
-    /// icon with about 8pt of room before the child rows.
-    static let indent: CGFloat = 26
+    /// How far each folder level is indented: a child's icon starts 16pt right of its folder's, as in Arc.
+    static let indent: CGFloat = 16
 
     private enum Row: Identifiable {
         case folder(Folder, depth: Int)
@@ -1048,19 +1047,8 @@ private struct Indented: ViewModifier {
     let depth: Int
 
     func body(content: Content) -> some View {
-        content
-            .padding(.leading, CGFloat(depth) * TabList.indent)
-            .overlay(alignment: .leading) {
-                if depth > 0 {
-                    ForEach(0..<depth, id: \.self) { level in
-                        Rectangle()
-                            .fill(.primary.opacity(0.10))
-                            .frame(width: 1)
-                            .padding(.vertical, -1)
-                            .offset(x: CGFloat(level) * TabList.indent + 18)
-                    }
-                }
-            }
+        // Indented only, with no guide lines, as in Arc.
+        content.padding(.leading, CGFloat(depth) * TabList.indent)
     }
 }
 
@@ -1086,7 +1074,7 @@ private struct FolderRow: View {
     var body: some View {
         HStack(spacing: 8) {
             FolderGlyph(isOpen: folder.isExpanded)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.9))
                 // Dimmed while a drag hovering it is about to spring it open.
                 .opacity(isSpringTarget ? 0.45 : 1)
             if isRenaming {
@@ -1191,16 +1179,22 @@ private struct FolderGlyph: View {
     let isOpen: Bool
 
     var body: some View {
+        // A light outline over a shaded body, like Arc's folders.
         ZStack {
-            Image(systemName: "folder")
-                .font(.system(size: 15))
-                .opacity(isOpen ? 0 : 1)
-                .scaleEffect(isOpen ? 0.92 : 1)
-            OpenFolderShape()
-                .stroke(style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
-                .frame(width: 16.5, height: 13.4)
-                .opacity(isOpen ? 1 : 0)
-                .scaleEffect(isOpen ? 1 : 0.92)
+            ZStack {
+                Image(systemName: "folder.fill").foregroundStyle(.black.opacity(0.28))
+                Image(systemName: "folder")
+            }
+            .font(.system(size: 15, weight: .medium))
+            .opacity(isOpen ? 0 : 1)
+            .scaleEffect(isOpen ? 0.92 : 1)
+            ZStack {
+                OpenFolderShape().fill(.black.opacity(0.28))
+                OpenFolderShape().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+            .frame(width: 17.5, height: 14)
+            .opacity(isOpen ? 1 : 0)
+            .scaleEffect(isOpen ? 1 : 0.92)
         }
         .frame(width: 18, height: 16)
         .animation(.snappy(duration: 0.15), value: isOpen)
