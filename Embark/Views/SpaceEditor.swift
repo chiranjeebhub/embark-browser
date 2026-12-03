@@ -48,7 +48,8 @@ struct CreateSpaceForm: View {
             VStack(spacing: 2) {
                 Button { showsTheme.toggle() } label: {
                     HStack(spacing: 10) {
-                        Text("Theme")
+                        Image(systemName: "paintbrush.pointed.fill").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Choose a Theme")
                         Spacer()
                         ThemeSwatch(theme: theme.wrappedValue).frame(width: 58, height: 22)
                         Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
@@ -216,7 +217,8 @@ struct EditSpacePopover: View {
                 }
 
                 ThemePicker(theme: Binding(get: { store.spaces.first { $0.id == spaceID }?.resolvedTheme ?? space.resolvedTheme },
-                                           set: { theme in store.updateSpace(spaceID) { $0.theme = theme } }))
+                                           set: { theme in store.updateSpace(spaceID) { $0.theme = theme } }),
+                            padHeight: 200)
 
                 Divider()
 
@@ -239,7 +241,7 @@ struct EditSpacePopover: View {
                 }
             }
             .padding(16)
-            .frame(width: 300)
+            .frame(width: 332)
             .onAppear { name = space.name }
         }
     }

@@ -101,104 +101,74 @@ struct ThemeSwatch: View {
     }
 }
 
-/// Arc's theme picker: drag up to three colors around a pad of every hue, light to dark,
-/// then set grain, intensity and light or dark. Edits apply as they happen.
+/// Arc's theme picker: a dotted pad to drag up to three colors around (hue across, light to
+/// dark down), with light, dark or automatic above them and − + below; a row of ready-made
+/// colors; then a wavy slider for grain and a dial for how strong the colors are. Edits apply
+/// as they happen.
 struct ThemePicker: View {
     @Binding var theme: SpaceTheme
     /// The color a drag moves, picked when it starts.
     @State private var dragging: Int?
     @State private var active = 0
+    /// Which run of ready-made colors shows.
+    @State private var presetPage = 0
 
-    static let padHeight: CGFloat = 170
+    /// The pad is shorter where the picker shares a panel with other things.
+    var padHeight: CGFloat = 250
+    private static let presetsPerPage = 9
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Theme").font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Picker("Appearance", selection: $theme.appearance) {
-                    Label("Light", systemImage: "sun.max").labelStyle(.iconOnly).tag(SpaceTheme.Appearance.light)
-                    Label("Dark", systemImage: "moon").labelStyle(.iconOnly).tag(SpaceTheme.Appearance.dark)
-                    Label("Match System", systemImage: "circle.lefthalf.filled").labelStyle(.iconOnly).tag(SpaceTheme.Appearance.system)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("Light, dark, or match the system")
+        VStack(spacing: 16) {
+            pad.frame(height: padHeight)
+            presets
+            HStack(spacing: 18) {
+                GrainSlider(value: $theme.grain, tint: theme.accent)
+                    .frame(height: 44)
+                    .help("Grain")
+                IntensityDial(value: $theme.intensity, tint: theme.accent)
+                    .frame(width: 58, height: 58)
+                    .help("Intensity")
             }
-
-            pad.frame(height: Self.padHeight)
-
-            HStack(spacing: 8) {
-                roundButton("minus", help: "Remove a color") { theme.removeLastColor(); active = min(active, theme.colors.count - 1) }
-                    .disabled(theme.colors.count <= 1)
-                Text(theme.colors.count == 1 ? "1 color" : "\(theme.colors.count) colors")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-                    .frame(minWidth: 52)
-                roundButton("plus", help: "Add a color") { theme.addColor(); active = theme.colors.count - 1 }
-                    .disabled(theme.colors.count >= SpaceTheme.maxColors)
-                Spacer()
-                Button { withAnimation(.snappy(duration: 0.25)) { theme.shuffle() } } label: {
-                    Label("Shuffle", systemImage: "shuffle").font(.system(size: 12))
-                }
-                .buttonStyle(.glass)
-                .controlSize(.small)
-            }
-
-            HStack(spacing: 0) {
-                ForEach(ThemePreset.all) { preset in
-                    Button { withAnimation(.snappy(duration: 0.25)) { apply(preset) } } label: {
-                        Circle()
-                            .fill(LinearGradient(colors: preset.theme.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .overlay(Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1))
-                            .frame(width: 24, height: 24)
-                            .overlay {
-                                if preset.theme.colors == theme.colors {
-                                    Circle().strokeBorder(Color.primary.opacity(0.8), lineWidth: 2).padding(-3)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .help(preset.name)
-                    .frame(maxWidth: .infinity)
-                }
-            }
-
-            VStack(spacing: 6) {
-                slider("Grain", value: $theme.grain)
-                slider("Intensity", value: $theme.intensity)
-            }
+            .padding(.horizontal, 6)
         }
-        .frame(width: 268)
+        .frame(width: 300)
     }
+
+    // MARK: Pad
 
     private var pad: some View {
         GeometryReader { geo in
             let size = geo.size
             ZStack(alignment: .topLeading) {
-                ZStack {
-                    LinearGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 12).map { ThemeColor(hue: $0, depth: 0.5).color() },
-                                   startPoint: .leading, endPoint: .trailing)
-                    LinearGradient(stops: [
-                        .init(color: .white.opacity(0.92), location: 0),
-                        .init(color: .white.opacity(0), location: 0.42),
-                        .init(color: .black.opacity(0), location: 0.58),
-                        .init(color: .black.opacity(0.9), location: 1),
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                .clipShape(.rect(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.2)))
+                // The space's own colors, faint, under a grid of dots.
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: theme.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.22))
+                    .background(.primary.opacity(0.04), in: .rect(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        Canvas { context, canvas in
+                            let step: CGFloat = 7
+                            var dots = Path()
+                            for x in stride(from: step / 2, to: canvas.width, by: step) {
+                                for y in stride(from: step / 2, to: canvas.height, by: step) {
+                                    dots.addEllipse(in: CGRect(x: x - 0.6, y: y - 0.6, width: 1.2, height: 1.2))
+                                }
+                            }
+                            context.fill(dots, with: .color(.primary.opacity(0.16)))
+                        }
+                        .clipShape(.rect(cornerRadius: 14, style: .continuous))
+                        .allowsHitTesting(false)
+                    }
 
                 if theme.colors.count > 1 {
                     Path { path in path.addLines(theme.colors.map { point(for: $0, in: size) }) }
-                        .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 }
                 ForEach(theme.colors.indices, id: \.self) { i in
-                    let diameter: CGFloat = i == active ? 26 : 20
+                    let diameter: CGFloat = i == active ? 34 : 26
                     Circle()
-                        .fill(theme.colors[i].color())
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 3))
-                        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                        .fill(theme.colors[i].color(intensity: max(theme.intensity, 0.25)))
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 3.5))
+                        .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
                         .frame(width: diameter, height: diameter)
                         .position(point(for: theme.colors[i], in: size))
                         .animation(.snappy(duration: 0.15), value: active)
@@ -216,7 +186,51 @@ struct ThemePicker: View {
                     }
                     .onEnded { _ in dragging = nil }
             )
+            .overlay(alignment: .top) { appearancePicker.padding(.top, 12) }
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 22) {
+                    padButton("minus", help: "Remove a color") {
+                        theme.removeLastColor()
+                        active = min(active, theme.colors.count - 1)
+                    }
+                    .disabled(theme.colors.count <= 1)
+                    padButton("plus", help: "Add a color") {
+                        theme.addColor()
+                        active = theme.colors.count - 1
+                    }
+                    .disabled(theme.colors.count >= SpaceTheme.maxColors)
+                }
+                .padding(.bottom, 10)
+            }
         }
+    }
+
+    /// Automatic (follows the Mac), light or dark.
+    private var appearancePicker: some View {
+        HStack(spacing: 6) {
+            ForEach([(SpaceTheme.Appearance.system, "sparkles", "Match the system"), (.light, "sun.max.fill", "Light"),
+                     (.dark, "moon.stars.fill", "Dark")], id: \.0) { appearance, symbol, help in
+                Button { withAnimation(.snappy(duration: 0.2)) { theme.appearance = appearance } } label: {
+                    Image(systemName: symbol).font(.system(size: 14, weight: .medium))
+                        .frame(width: 30, height: 30)
+                        .background(.primary.opacity(theme.appearance == appearance ? 0.12 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary.opacity(theme.appearance == appearance ? 0.85 : 0.55))
+                .help(help)
+            }
+        }
+    }
+
+    private func padButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { action() } } label: {
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
+                .frame(width: 26, height: 26).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary.opacity(0.6))
+        .help(help)
     }
 
     private func point(for color: ThemeColor, in size: CGSize) -> CGPoint {
@@ -229,8 +243,53 @@ struct ThemePicker: View {
             let p = point(for: theme.colors[i], in: size)
             return (i, hypot(p.x - location.x, p.y - location.y))
         }
-        guard let best = distances.min(by: { $0.1 < $1.1 }), best.1 < 24 else { return nil }
+        guard let best = distances.min(by: { $0.1 < $1.1 }), best.1 < 26 else { return nil }
         return best.0
+    }
+
+    // MARK: Ready-made colors
+
+    private var presetPages: [[ThemePreset]] {
+        let all = ThemePreset.solids + ThemePreset.all
+        return stride(from: 0, to: all.count, by: Self.presetsPerPage).map { Array(all[$0..<min($0 + Self.presetsPerPage, all.count)]) }
+    }
+
+    private var presets: some View {
+        let pages = presetPages
+        let page = min(presetPage, pages.count - 1)
+        return HStack(spacing: 0) {
+            pageButton("chevron.left") { presetPage = max(page - 1, 0) }.disabled(page == 0)
+            HStack(spacing: 0) {
+                ForEach(pages[page]) { preset in
+                    Button { withAnimation(.snappy(duration: 0.25)) { apply(preset) } } label: {
+                        Circle()
+                            .fill(LinearGradient(colors: preset.theme.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 1))
+                            .frame(width: 20, height: 20)
+                            .overlay {
+                                if preset.theme.colors == theme.colors {
+                                    Circle().strokeBorder(Color.primary.opacity(0.7), lineWidth: 1.5).padding(-3)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .help(preset.name)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .id(page)
+            .transition(.opacity)
+            pageButton("chevron.right") { presetPage = min(page + 1, pages.count - 1) }.disabled(page >= pages.count - 1)
+        }
+    }
+
+    private func pageButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { action() } } label: {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                .frame(width: 22, height: 26).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary.opacity(0.55))
     }
 
     private func apply(_ preset: ThemePreset) {
@@ -238,21 +297,80 @@ struct ThemePicker: View {
         theme.intensity = preset.theme.intensity
         active = 0
     }
+}
 
-    private func roundButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 14, height: 14)
+/// Grain, as Arc draws it: a wave along a track, with a tall white knob to drag.
+private struct GrainSlider: View {
+    @Binding var value: Double
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let knob: CGFloat = 18
+            let travel = max(geo.size.width - knob, 1)
+            let x = knob / 2 + travel * min(max(value, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.08)).frame(height: 14)
+                wave(in: geo.size).stroke(.primary.opacity(0.18), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                wave(in: geo.size).stroke(.primary.opacity(0.5), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                Capsule().fill(.white)
+                    .frame(width: knob, height: geo.size.height)
+                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+                    .offset(x: x - knob / 2)
+            }
+            .frame(height: geo.size.height)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                value = min(max((drag.location.x - knob / 2) / travel, 0), 1)
+            })
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
-        .help(help)
     }
 
-    private func slider(_ title: String, value: Binding<Double>) -> some View {
-        HStack(spacing: 10) {
-            Text(title).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
-            Slider(value: value, in: 0...1).controlSize(.small)
+    private func wave(in size: CGSize) -> Path {
+        Path { path in
+            let mid = size.height / 2, amplitude = size.height * 0.26, length: CGFloat = 26
+            path.move(to: CGPoint(x: 4, y: mid))
+            for x in stride(from: CGFloat(4), through: size.width - 4, by: 2) {
+                path.addLine(to: CGPoint(x: x, y: mid - sin((x - 4) / length * 2 * .pi) * amplitude))
+            }
+        }
+    }
+}
+
+/// How strong the colors are: a dial ringed with dots, turned by dragging around it.
+private struct IntensityDial: View {
+    @Binding var value: Double
+    let tint: Color
+
+    /// The dial turns through this much of a circle, starting at the top.
+    private static let sweep = 300.0
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+            let ring = side / 2 - 3
+            ZStack {
+                ForEach(0..<20, id: \.self) { i in
+                    let angle = Angle.degrees(Double(i) / 20 * 360 - 90)
+                    Circle().fill(.primary.opacity(0.22)).frame(width: 3.5, height: 3.5)
+                        .position(x: center.x + cos(angle.radians) * ring, y: center.y + sin(angle.radians) * ring)
+                }
+                Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 1)
+                    .background(Circle().fill(.primary.opacity(0.04)))
+                    .frame(width: side * 0.56, height: side * 0.56)
+                let angle = Angle.degrees(min(max(value, 0), 1) * Self.sweep - 90)
+                Capsule().fill(.white)
+                    .frame(width: 6, height: 13)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    .rotationEffect(angle + .degrees(90))
+                    .position(x: center.x + cos(angle.radians) * ring, y: center.y + sin(angle.radians) * ring)
+            }
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                value = ThemeDial.value(at: drag.location, center: center, sweep: Self.sweep, from: value)
+            })
         }
     }
 }

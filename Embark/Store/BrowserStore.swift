@@ -626,7 +626,7 @@ final class BrowserStore {
     func suggestedTheme() -> SpaceTheme {
         if NewSpaceTheme.current() == .current, let theme = selectedSpace?.resolvedTheme { return theme }
         let used = Set(spaces.map(\.resolvedTheme.colors))
-        return (ThemePreset.all.first { !used.contains($0.theme.colors) } ?? ThemePreset.all[0]).theme
+        return (ThemePreset.suggestions.first { !used.contains($0.theme.colors) } ?? ThemePreset.suggestions[0]).theme
     }
 
     func updateSpace(_ id: Space.ID, _ body: (inout Space) -> Void) {

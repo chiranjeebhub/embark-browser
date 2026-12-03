@@ -117,4 +117,26 @@ struct ThemeTests {
             for icon in SpaceIcon.suggestions(for: name) { #expect(SpaceIcon.kind(of: icon) != .initial) }
         }
     }
+
+    @Test func newSpacesAreOfferedSoftSingleColors() {
+        #expect(ThemePreset.suggestions.count == ThemePreset.solids.count)
+        #expect(ThemePreset.solids.allSatisfy { $0.theme.colors.count == 1 && $0.theme.intensity <= 0.55 && $0.theme.grain <= 0.2 })
+        #expect(Set(ThemePreset.solids.map(\.theme.colors)).count == ThemePreset.solids.count)
+    }
+
+    @Test func theIntensityDialTurnsFromTheTopAndStopsAtItsEnds() {
+        let center = CGPoint(x: 50, y: 50)
+        func value(_ x: CGFloat, _ y: CGFloat, from current: Double) -> Double {
+            ThemeDial.value(at: CGPoint(x: x, y: y), center: center, sweep: 300, from: current)
+        }
+        #expect(abs(value(50, 0, from: 0.1) - 0) < 0.001)
+        #expect(abs(value(100, 50, from: 0.2) - 0.3) < 0.001)
+        #expect(abs(value(50, 100, from: 0.5) - 0.6) < 0.001)
+        #expect(abs(value(0, 50, from: 0.8) - 0.9) < 0.001)
+        // In the gap before the top it holds at the nearer end, and it can't jump across.
+        #expect(value(40, 0, from: 0.9) == 1)
+        #expect(value(40, 0, from: 0.1) == 0)
+        #expect(value(50, 0, from: 0.95) == 1)
+        #expect(value(50, 50, from: 0.4) == 0.4)
+    }
 }

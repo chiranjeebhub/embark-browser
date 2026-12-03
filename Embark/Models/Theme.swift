@@ -114,11 +114,48 @@ struct ThemeColor: Codable, Hashable {
     }
 }
 
+/// Turning the theme picker's intensity dial.
+enum ThemeDial {
+    /// The dial's value for a pointer at `location`: how far round from the top it is,
+    /// clockwise, as a share of `sweep` degrees. Past either end it stays at that end rather
+    /// than jumping to the other.
+    static func value(at location: CGPoint, center: CGPoint, sweep: Double, from current: Double) -> Double {
+        let dx = location.x - center.x, dy = location.y - center.y
+        guard hypot(dx, dy) > 2 else { return current }
+        var degrees = atan2(dx, -dy) * 180 / .pi
+        if degrees < 0 { degrees += 360 }
+        // In the gap between the end and the start: whichever end the dial is nearer.
+        if degrees > sweep { return current > 0.5 ? 1 : 0 }
+        let value = degrees / sweep
+        // Dragged across the top from one end to the other: hold at the end it was on.
+        if abs(value - current) > 0.6 { return current > 0.5 ? 1 : 0 }
+        return value
+    }
+}
+
 /// Ready-made themes offered in the picker.
 struct ThemePreset: Identifiable {
     let name: String
     let theme: SpaceTheme
     var id: String { name }
+
+    /// One soft color each, the picker's first row, as in Arc: quiet enough to sit behind a
+    /// page all day. New spaces start with one of these.
+    static let solids: [ThemePreset] = [
+        ThemePreset(name: "Paper", theme: SpaceTheme(colors: [.init(hue: 0.06, depth: 0.12)], intensity: 0.3, grain: 0.15)),
+        ThemePreset(name: "Rose", theme: SpaceTheme(colors: [.init(hue: 0.92, depth: 0.3)], intensity: 0.5, grain: 0.15)),
+        ThemePreset(name: "Plum", theme: SpaceTheme(colors: [.init(hue: 0.82, depth: 0.42)], intensity: 0.45, grain: 0.15)),
+        ThemePreset(name: "Coral", theme: SpaceTheme(colors: [.init(hue: 0.99, depth: 0.36)], intensity: 0.55, grain: 0.15)),
+        ThemePreset(name: "Apricot", theme: SpaceTheme(colors: [.init(hue: 0.05, depth: 0.32)], intensity: 0.55, grain: 0.15)),
+        ThemePreset(name: "Honey", theme: SpaceTheme(colors: [.init(hue: 0.13, depth: 0.3)], intensity: 0.55, grain: 0.15)),
+        ThemePreset(name: "Mint", theme: SpaceTheme(colors: [.init(hue: 0.4, depth: 0.3)], intensity: 0.5, grain: 0.15)),
+        ThemePreset(name: "Sky", theme: SpaceTheme(colors: [.init(hue: 0.57, depth: 0.32)], intensity: 0.5, grain: 0.15)),
+        ThemePreset(name: "Ink", theme: SpaceTheme(colors: [.init(hue: 0.66, depth: 0.6)], intensity: 0.4, grain: 0.15)),
+    ]
+
+    /// What new spaces are offered, in turn: the calmer colors first.
+    static let suggestions: [ThemePreset] = ["Sky", "Mint", "Rose", "Honey", "Plum", "Apricot", "Coral", "Ink", "Paper"]
+        .compactMap { name in solids.first { $0.name == name } }
 
     static let all: [ThemePreset] = [
         ThemePreset(name: "Dusk", theme: SpaceTheme(colors: [.init(hue: 0.86, depth: 0.45), .init(hue: 0.64, depth: 0.5)])),

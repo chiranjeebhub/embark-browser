@@ -57,8 +57,8 @@ struct WelcomeView: View {
                 heading
                 if let space = store.selectedSpace {
                     ThemePicker(theme: Binding(get: { store.selectedSpace?.resolvedTheme ?? space.resolvedTheme },
-                                               set: { theme in store.updateSpace(space.id) { $0.theme = theme } }))
-                        .frame(width: 300)
+                                               set: { theme in store.updateSpace(space.id) { $0.theme = theme } }),
+                                padHeight: 150)
                 }
             case .keys:
                 heading
