@@ -259,14 +259,14 @@ struct LibrarySpacesWindow: View {
 
 /// Where each row of every card is on the board, by the row's tab or folder (or, for the line
 /// between folders and loose tabs, its space).
-private struct BoardRowFrames: PreferenceKey {
+private struct BoardRowFrames: SwiftUI.PreferenceKey {
     static let defaultValue: [UUID: SpaceOutline.Row] = [:]
     static func reduce(value: inout [UUID: SpaceOutline.Row], nextValue: () -> [UUID: SpaceOutline.Row]) {
         value.merge(nextValue()) { $1 }
     }
 }
 
-private struct BoardCardFrames: PreferenceKey {
+private struct BoardCardFrames: SwiftUI.PreferenceKey {
     static let defaultValue: [Space.ID: CGRect] = [:]
     static func reduce(value: inout [Space.ID: CGRect], nextValue: () -> [Space.ID: CGRect]) {
         value.merge(nextValue()) { $1 }
