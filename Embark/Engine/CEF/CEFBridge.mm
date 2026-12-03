@@ -72,6 +72,13 @@ void InstallCefAppProtocol(NSApplication *app) {
 namespace {
 
 CefScopedLibraryLoader *gLibraryLoader = nullptr;
+// Passkeys: the script each renderer runs (EMBCEFBrowser.passkeyScript) and the messages it
+// trades with the browser process. The names match HelperMain.mm.
+NSString *gPasskeyScript = nil;
+const char kPasskeyScriptKey[] = "embark.passkeys.script";
+const char kPasskeyRequestMessage[] = "embark.passkeys.request";
+const char kPasskeyReplyMessage[] = "embark.passkeys.reply";
+
 // Every open browser, so they can all be closed before CefShutdown (which requires it).
 std::map<int, CefRefPtr<CefBrowser>> gBrowsers;
 void (^gAllBrowsersClosed)(void) = nil;
@@ -229,6 +236,8 @@ private:
 - (void)handleRenderProcessTerminatedOutOfMemory:(BOOL)outOfMemory;
 - (void)handleLoginMessage:(NSString *)message;
 - (void)handleMediaMessage:(NSString *)message;
+- (void)handlePasskeyMessage:(NSString *)message frameURL:(NSString *)frameURL topURL:(NSString *)topURL
+                       reply:(void (^)(NSString *reply))reply;
 - (void)handleScriptResult:(NSString *)result;
 @end
 
@@ -775,6 +784,32 @@ public:
         return false;
     }
 
+    // Requests from the passkey script, sent by HelperMain.mm's renderer code. The frame comes
+    // from Chromium, so the site asking is known for sure.
+    bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId,
+                                  CefRefPtr<CefProcessMessage> message) override {
+        if (message->GetName().ToString() != kPasskeyRequestMessage) return false;
+        if (!owner_ || !frame) return true;
+        auto args = message->GetArgumentList();
+        int requestID = args->GetInt(0);
+        NSString *json = [NSString stringWithUTF8String:args->GetString(1).ToString().c_str()] ?: @"";
+        NSString *frameURL = [NSString stringWithUTF8String:frame->GetURL().ToString().c_str()] ?: @"";
+        NSString *topURL = [NSString stringWithUTF8String:browser->GetMainFrame()->GetURL().ToString().c_str()] ?: @"";
+        CefRefPtr<CefFrame> replyFrame = frame;
+        void (^reply)(NSString *) = ^(NSString *reply) {
+            if (!replyFrame->IsValid()) return;
+            auto response = CefProcessMessage::Create(kPasskeyReplyMessage);
+            response->GetArgumentList()->SetInt(0, requestID);
+            response->GetArgumentList()->SetString(1, reply.UTF8String);
+            replyFrame->SendProcessMessage(PID_RENDERER, response);
+        };
+        // Only the tab's page itself. A frame's URL doesn't show whether it's sandboxed (with no
+        // origin of its own), so frames are left to Chromium, which knows their real origin.
+        if (!frame->IsMain()) { reply(@"{\"fallback\":true}"); return true; }
+        [owner_ handlePasskeyMessage:json frameURL:frameURL topURL:topURL reply:reply];
+        return true;
+    }
+
     void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status, int, const CefString &) override {
         [owner_ handleRenderProcessTerminatedOutOfMemory:status == TS_PROCESS_OOM];
     }
@@ -999,8 +1034,14 @@ private:
         CefWindowInfo windowInfo;
         windowInfo.SetAsChild((__bridge void *)_view, CefRect(0, 0, 800, 600));
         CefBrowserSettings browserSettings;
+        // Handed to the renderer processes of this tab (HelperMain.mm).
+        CefRefPtr<CefDictionaryValue> extraInfo;
+        if (gPasskeyScript.length) {
+            extraInfo = CefDictionaryValue::Create();
+            extraInfo->SetString(kPasskeyScriptKey, gPasskeyScript.UTF8String);
+        }
         CefBrowserHost::CreateBrowser(windowInfo, _client, url.absoluteString.UTF8String, browserSettings,
-                                      nullptr, context);
+                                      extraInfo, context);
     }
     return self;
 }
@@ -1177,6 +1218,16 @@ private:
 }
 
 - (void)handleFullscreen:(BOOL)fullscreen { [self.delegate cefBrowser:self didChangeFullscreen:fullscreen]; }
+
++ (NSString *)passkeyScript { return gPasskeyScript; }
++ (void)setPasskeyScript:(NSString *)script { gPasskeyScript = [script copy]; }
+
+- (void)handlePasskeyMessage:(NSString *)message frameURL:(NSString *)frameURL topURL:(NSString *)topURL
+                       reply:(void (^)(NSString *reply))reply {
+    id<EMBCEFBrowserDelegate> delegate = self.delegate;
+    if (!delegate) { reply(@"{\"fallback\":true}"); return; }
+    [delegate cefBrowser:self passkeyMessage:message frameURL:frameURL topURL:topURL reply:reply];
+}
 
 - (void)handleLoginMessage:(NSString *)message {
     [self.delegate cefBrowser:self didPostLoginMessage:message];
