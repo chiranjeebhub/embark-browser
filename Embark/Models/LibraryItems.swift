@@ -151,6 +151,15 @@ enum SpaceOutline {
         Item(id: tab.id, title: tab.displayTitle, depth: depth, kind: .tab(url: tab.url, isUnloaded: tab.isUnloaded == true))
     }
 
+    /// Where a card that started at `start` belongs after being dragged `translation` points
+    /// sideways along a row of `count` cards `pitch` apart: it takes a neighbor's place once
+    /// it's more than halfway over it.
+    static func dropIndex(start: Int, translation: CGFloat, pitch: CGFloat, count: Int) -> Int {
+        guard pitch > 0, count > 0 else { return start }
+        let moved = Int((translation / pitch).rounded())
+        return min(max(start + moved, 0), count - 1)
+    }
+
     /// The spaces with one moved to where `target` is: dragged right it lands after the
     /// target, dragged left before it.
     static func moving(_ spaces: [Space], _ id: Space.ID, to target: Space.ID) -> [Space] {

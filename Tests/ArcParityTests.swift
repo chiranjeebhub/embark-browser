@@ -233,6 +233,13 @@ struct LibraryTests {
         #expect(SpaceOutline.moving(spaces, spaces[1].id, to: spaces[1].id).map(\.name) == ["A", "B", "C"])
     }
 
+    @Test func aDraggedCardTakesANeighborsPlacePastHalfway() {
+        #expect(SpaceOutline.dropIndex(start: 1, translation: 120, pitch: 260, count: 4) == 1)
+        #expect(SpaceOutline.dropIndex(start: 1, translation: 140, pitch: 260, count: 4) == 2)
+        #expect(SpaceOutline.dropIndex(start: 1, translation: -400, pitch: 260, count: 4) == 0)
+        #expect(SpaceOutline.dropIndex(start: 1, translation: 2000, pitch: 260, count: 4) == 3)
+    }
+
     @Test func searchMatchesAnyCase() {
         #expect(LibraryGroups.matches("Screenshot 2026.png", query: " screen "))
         #expect(LibraryGroups.matches("anything", query: ""))

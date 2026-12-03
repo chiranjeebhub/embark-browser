@@ -127,13 +127,24 @@ struct LibrarySpacesWindow: View {
     let theme: SpaceTheme
     @Environment(BrowserStore.self) private var store
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
+    /// The card being dragged, where it started in the row, and how far the pointer has moved.
+    @State private var dragging: (id: Space.ID, startIndex: Int, translation: CGFloat)?
+
+    private static let cardWidth: CGFloat = 240
+    private static let cardSpacing: CGFloat = 20
 
     var body: some View {
         HStack(spacing: 0) {
             if sidebarSide == .left { LibraryRail() }
             ScrollView(.horizontal) {
-                HStack(spacing: 20) {
-                    ForEach(store.spaces) { space in SpaceCard(space: space) }
+                HStack(spacing: Self.cardSpacing) {
+                    ForEach(store.spaces) { space in
+                        SpaceCard(space: space, isDragging: dragging?.id == space.id,
+                                  onDragChanged: { drag(space.id, by: $0) }, onDragEnded: endDrag)
+                            .frame(width: Self.cardWidth)
+                            .offset(x: offset(for: space.id))
+                            .zIndex(dragging?.id == space.id ? 1 : 0)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 44)
@@ -144,20 +155,53 @@ struct LibrarySpacesWindow: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { ThemeBackground(theme: theme).ignoresSafeArea() }
-        .animation(.snappy(duration: 0.25), value: store.spaces.map(\.id))
+    }
+
+    /// The dragged card stays under the pointer: its offset is the pointer's travel, less the
+    /// slots it has already moved through.
+    private func offset(for id: Space.ID) -> CGFloat {
+        guard let dragging, dragging.id == id, let index = store.spaces.firstIndex(where: { $0.id == id }) else { return 0 }
+        return dragging.translation - CGFloat(index - dragging.startIndex) * (Self.cardWidth + Self.cardSpacing)
+    }
+
+    /// Follows the pointer, and once the card is more than halfway over a neighbor, the two
+    /// swap places so the others slide out of its way.
+    private func drag(_ id: Space.ID, by translation: CGFloat) {
+        guard let index = store.spaces.firstIndex(where: { $0.id == id }) else { return }
+        let startIndex = dragging?.id == id ? dragging?.startIndex ?? index : index
+        dragging = (id, startIndex, translation)
+        let target = SpaceOutline.dropIndex(start: startIndex, translation: translation,
+                                            pitch: Self.cardWidth + Self.cardSpacing, count: store.spaces.count)
+        if target != index {
+            withAnimation(.snappy(duration: 0.25)) { store.moveSpace(id, to: store.spaces[target].id) }
+        }
+    }
+
+    private func endDrag() {
+        withAnimation(.snappy(duration: 0.25)) { dragging = nil }
     }
 }
 
 private struct SpaceCard: View {
     let space: Space
+    /// The card is being dragged to a new place among the spaces.
+    let isDragging: Bool
+    /// How far the pointer has moved sideways since the drag began.
+    let onDragChanged: (CGFloat) -> Void
+    let onDragEnded: () -> Void
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var systemScheme
     @State private var showsEditor = false
     @State private var confirmsDelete = false
-    @State private var isDropTarget = false
 
-    private static let dragPrefix = "embark-space:"
+    /// Dragging the card's name or its handle moves the card. Measured in the window, so the
+    /// card moving under the pointer doesn't feed back into the drag.
+    private var moveGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .onChanged { onDragChanged($0.translation.width) }
+            .onEnded { _ in onDragEnded() }
+    }
 
     private var scheme: ColorScheme {
         switch space.resolvedTheme.appearance {
@@ -185,23 +229,18 @@ private struct SpaceCard: View {
         .font(.system(size: 13))
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .frame(width: 240)
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { ThemeBackground(theme: space.resolvedTheme) }
         .clipShape(.rect(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.white.opacity(isDropTarget ? 0.8 : space.id == store.selectedSpaceID ? 0.35 : 0.08),
-                              lineWidth: isDropTarget ? 2 : 1)
+                .strokeBorder(.white.opacity(space.id == store.selectedSpaceID ? 0.35 : 0.08), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        // Lifted off the row while it's carried.
+        .shadow(color: .black.opacity(isDragging ? 0.4 : 0.25), radius: isDragging ? 26 : 14, y: isDragging ? 14 : 6)
+        .scaleEffect(isDragging ? 1.02 : 1)
+        .animation(.snappy(duration: 0.18), value: isDragging)
         .environment(\.colorScheme, scheme)
-        .dropDestination(for: String.self) { items, _ in
-            guard let token = items.first, token.hasPrefix(Self.dragPrefix),
-                  let id = UUID(uuidString: String(token.dropFirst(Self.dragPrefix.count))) else { return false }
-            store.moveSpace(id, to: space.id)
-            return true
-        } isTargeted: { isDropTarget = $0 }
         .confirmationDialog("Delete “\(space.name)”?", isPresented: $confirmsDelete) {
             Button("Delete Space", role: .destructive) {
                 for page in store.deleteSpace(space.id) { pool.close(page) }
@@ -229,13 +268,14 @@ private struct SpaceCard: View {
         .frame(height: TabListLayout.rowHeight)
         .contentShape(.rect)
         .onTapGesture { open(tab: nil) }
+        .gesture(moveGesture)
     }
 
     private var footer: some View {
         HStack {
             Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 13))
                 .frame(width: 26, height: 26).contentShape(.rect)
-                .draggable(Self.dragPrefix + space.id.uuidString)
+                .gesture(moveGesture)
                 .help("Drag to reorder")
             Spacer()
             Menu {
