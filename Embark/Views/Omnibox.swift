@@ -61,11 +61,12 @@ enum Omnibox {
         // Pages already open as a tab or favorite show up above instead.
         let open = Set(space.tabs.map(\.url) + space.favorites.map(\.url))
         if !lower.isEmpty {
-            let visited = pool.history.search(q, profileID: space.profileID, limit: 12).filter { !open.contains($0.url) }
+            // History here is shared by every profile, so the bar suggests the same pages in any space.
+            let visited = History.uniquePages(pool.history.search(q, limit: 24)).filter { !open.contains($0.url) }
             out += visited.prefix(5).map(OmniboxResult.history)
         } else if sources.recentWhenEmpty, !store.isPrivate {
             let openSites = Set(open.map(History.site(of:)))
-            out += pool.history.history.recentSites(profileID: space.profileID, excluding: openSites, limit: 4).map(OmniboxResult.history)
+            out += pool.history.history.recentSites(profileID: nil, excluding: openSites, limit: 4).map(OmniboxResult.history)
         }
         if !q.isEmpty {
             out.append(.search(q))

@@ -115,4 +115,16 @@ struct HistoryTests {
         #expect(top.map(\.title) == ["AX", "B", "Old"])
         #expect(history.topSites(profileID: work, excluding: ["a.com"], now: now).first?.title == "B")
     }
+
+    @Test func recentSitesAcrossProfilesShowEachSiteOnce() {
+        let work = UUID(), home = UUID()
+        var history = History()
+        let now = Date.now
+        history.recordVisit(to: URL(string: "https://a.com/1")!, title: "A work", profileID: work, at: now.addingTimeInterval(-30))
+        history.recordVisit(to: URL(string: "https://b.com/")!, title: "B home", profileID: home, at: now.addingTimeInterval(-20))
+        history.recordVisit(to: URL(string: "https://a.com/1")!, title: "A home", profileID: home, at: now.addingTimeInterval(-10))
+        #expect(history.recentSites(profileID: nil, limit: 4).map(\.title) == ["A home", "B home"])
+        #expect(history.recentSites(profileID: work, limit: 4).map(\.title) == ["A work"])
+        #expect(History.uniquePages(history.search("a.com")).count == 1)
+    }
 }

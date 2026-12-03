@@ -107,13 +107,21 @@ struct History: Codable {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// The new tab page's "Jump back in": the latest page of each site visited in a profile,
-    /// newest first, leaving out sites it already shows (favorites, open tabs).
-    func recentSites(profileID: Profile.ID, excluding sites: Set<String> = [], limit: Int = 6) -> [HistoryEntry] {
+    /// One entry per page: when several profiles visited the same address, the first one
+    /// (the best match or the newest, as ordered) stands for them all.
+    static func uniquePages(_ entries: [HistoryEntry]) -> [HistoryEntry] {
+        var seen = Set<URL>()
+        return entries.filter { seen.insert($0.url).inserted }
+    }
+
+    /// The new tab page's "Jump back in": the latest page of each site visited in a profile
+    /// (in any profile, when none is given), newest first, leaving out sites it already
+    /// shows (favorites, open tabs).
+    func recentSites(profileID: Profile.ID?, excluding sites: Set<String> = [], limit: Int = 6) -> [HistoryEntry] {
         var seen = sites
         var out: [HistoryEntry] = []
         // Entries are newest first, so this stops as soon as it has enough.
-        for entry in entries where entry.profileID == profileID && out.count < limit {
+        for entry in entries where (profileID == nil || entry.profileID == profileID) && out.count < limit {
             if seen.insert(Self.site(of: entry.url)).inserted { out.append(entry) }
         }
         return out
