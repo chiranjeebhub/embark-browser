@@ -109,7 +109,6 @@ private struct SpaceContent: View {
                 AddressPill(tab: space.pageTab(space.selectedTabID), profile: store.profile(for: space))
             }
             FavoritesGrid(favorites: space.favorites)
-            TodayDivider(space: space)
             TabList(space: space)
         }
         .padding(.top, 5)
@@ -148,9 +147,8 @@ private struct TodayDivider: View {
                 .transition(.opacity)
             }
         }
-        .frame(height: 17)
+        .frame(height: TabListLayout.dividerHeight)
         .padding(.horizontal, 6)
-        .padding(.vertical, -4)
         .animation(.easeOut(duration: 0.15), value: sidebarIsHovered)
     }
 
@@ -674,7 +672,8 @@ private struct FavoritesGrid: View {
     }
 }
 
-/// The space's folders, then its loose tabs, with each split as one row. Folders nest and
+/// The space's name, then its folders (Arc's pinned section), the divider, New Tab, and the
+/// space's loose tabs, with each split as one row. Folders nest and
 /// collapse like Arc's; a collapsed folder still shows the selected tab if it's inside.
 /// Dragging a tab, favorite, split or folder over the list opens a row-height gap at the drop
 /// spot, indented to the folder it would land in, and hovering a collapsed folder springs it
@@ -693,9 +692,25 @@ private struct TabList: View {
     /// The folder row a drag is over: dropping there puts the item into that folder, last.
     @State private var dropFolder: Folder.ID?
 
-    private static let headerHeight: CGFloat = 40
-    static let rowHeight: CGFloat = 40
-    private static let spacing: CGFloat = 1
+    private static let headerHeight = TabListLayout.rowHeight
+    static let rowHeight = TabListLayout.rowHeight
+    private static let spacing = TabListLayout.spacing
+
+    /// How many of the rows sit above the divider: the folders and what's inside them. A gap
+    /// right before the loose tabs opens below New Tab, unless a folder is being dragged.
+    private func pinnedCount(in rows: [Row]) -> Int {
+        let firstLoose = rows.firstIndex { row in
+            switch row {
+            case .tab(_, _, let container), .split(_, _, _, let container): container == nil
+            default: false
+            }
+        } ?? rows.count
+        if firstLoose > 0, case .gap(let depth) = rows[firstLoose - 1], depth == 0 {
+            if case .folder = SidebarDrag.current { return firstLoose }
+            return firstLoose - 1
+        }
+        return firstLoose
+    }
     /// How far each folder level is indented. The guide line sits under the parent folder's
     /// icon with about 8pt of room before the child rows.
     static let indent: CGFloat = 26
@@ -805,8 +820,24 @@ private struct TabList: View {
 
     var body: some View {
         let rows = rows
+        let pinned = pinnedCount(in: rows)
         ScrollView {
             VStack(alignment: .leading, spacing: Self.spacing) {
+                // The space's name heads its pinned folders, as in Arc.
+                HStack(spacing: 8) {
+                    SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
+                    Text(space.name).lineLimit(1).fontWeight(.semibold)
+                }
+                .foregroundStyle(.primary.opacity(0.5))
+                .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+                .padding(.horizontal, 9)
+
+                ForEach(rows.prefix(pinned)) { row in
+                    rowView(row).modifier(Indented(depth: row.depth))
+                }
+
+                TodayDivider(space: space)
+
                 Button { store.isCommandBarOpen = true } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 18)
@@ -821,7 +852,7 @@ private struct TabList: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.primary.opacity(store.isCommandBarOpen ? 0.75 : 0.5))
 
-                ForEach(rows) { row in
+                ForEach(rows.dropFirst(pinned)) { row in
                     rowView(row).modifier(Indented(depth: row.depth))
                 }
             }
@@ -898,20 +929,20 @@ private struct TabList: View {
 
     /// The insertion point nearest the pointer, between rows.
     private func dropIndex(at point: CGPoint) -> Int {
-        let y = point.y - Self.headerHeight - Self.spacing
-        let index = Int((y / (Self.rowHeight + Self.spacing)).rounded())
-        return min(max(index, 0), staying.count)
+        let rows = staying
+        let position = TabListLayout.rowPosition(atY: point.y, pinnedCount: pinnedCount(in: rows))
+        return min(max(Int(position.rounded()), 0), rows.count)
     }
 
     /// The folder whose row's middle half is under the pointer.
     private func folderUnderPointer(_ point: CGPoint) -> Folder? {
-        let y = point.y - Self.headerHeight - Self.spacing
         let pitch = Self.rowHeight + Self.spacing
         let rows = staying
-        let index = Int(floor(y / pitch))
+        let position = TabListLayout.rowPosition(atY: point.y, pinnedCount: pinnedCount(in: rows))
+        let index = Int(floor(position))
         guard rows.indices.contains(index), case .folder(let folder, _) = rows[index] else { return nil }
         // Rows shift once a gap opens, so this is measured against the rows without one.
-        let within = y - CGFloat(index) * pitch
+        let within = (position - CGFloat(index)) * pitch
         guard within > Self.rowHeight * 0.25, within < Self.rowHeight * 0.75 else { return nil }
         // A folder can't go into itself.
         if case .folder(let dragged) = SidebarDrag.current, space.folderAndDescendants(dragged).contains(folder.id) { return nil }
@@ -920,9 +951,8 @@ private struct TabList: View {
 
     /// The row under the pointer, for springing folders open.
     private func row(at point: CGPoint) -> Row? {
-        let y = point.y - Self.headerHeight - Self.spacing
         let rows = rows
-        let index = Int(floor(y / (Self.rowHeight + Self.spacing)))
+        let index = Int(floor(TabListLayout.rowPosition(atY: point.y, pinnedCount: pinnedCount(in: rows))))
         return rows.indices.contains(index) ? rows[index] : nil
     }
 

@@ -104,6 +104,18 @@ struct ArcParityTests {
         #expect(space.todayTabIDs == [space.tabs[0].id, space.tabs[2].id, space.tabs[3].id])
     }
 
+    @Test func tabListRowsSkipTheNameDividerAndNewTab() {
+        // Name 0..<41, two pinned rows 41..<123, divider and New Tab 123..<182, loose tabs after.
+        #expect(TabListLayout.rowPosition(atY: 20, pinnedCount: 2) < 0)
+        #expect(TabListLayout.rowPosition(atY: 41, pinnedCount: 2) == 0)
+        #expect(TabListLayout.rowPosition(atY: 41 + 61.5, pinnedCount: 2) == 1.5)
+        #expect(TabListLayout.rowPosition(atY: 130, pinnedCount: 2) == 2)
+        #expect(TabListLayout.rowPosition(atY: 170, pinnedCount: 2) == 2)
+        #expect(TabListLayout.rowPosition(atY: 182, pinnedCount: 2) == 2)
+        #expect(TabListLayout.rowPosition(atY: 182 + 41, pinnedCount: 2) == 3)
+        #expect(TabListLayout.rowPosition(atY: 41 + 59, pinnedCount: 0) == 0)
+    }
+
     @Test func copyToastSaysWhenTrackersWereRemoved() {
         let plain = URL(string: "https://example.com/a")!
         #expect(Toast.copiedURL(original: plain, copied: plain).message == "Copied Current URL")

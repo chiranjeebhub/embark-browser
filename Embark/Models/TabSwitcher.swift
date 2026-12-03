@@ -88,3 +88,25 @@ extension Space {
         tabs.filter { $0.folderID == nil }.map(\.id)
     }
 }
+
+/// The sidebar's tab list, top to bottom: the space's name, the pinned rows (folders and
+/// their contents), the divider, New Tab, then the loose tabs. Rows are Arc's 40pt, 1pt apart.
+enum TabListLayout {
+    static let rowHeight: CGFloat = 40
+    static let spacing: CGFloat = 1
+    static let dividerHeight: CGFloat = 17
+
+    /// Where a point `y` from the list's top falls among the rows, as a row index with a
+    /// fraction (2.5 is halfway down the third row). The name, divider and New Tab aren't
+    /// rows: over the name it's 0 or less, and over the divider or New Tab it's `pinnedCount`,
+    /// the boundary between the pinned rows and the loose tabs.
+    static func rowPosition(atY y: CGFloat, pinnedCount: Int) -> CGFloat {
+        let pitch = rowHeight + spacing
+        let pinnedTop = pitch
+        let pinnedBottom = pinnedTop + CGFloat(pinnedCount) * pitch
+        let looseTop = pinnedBottom + dividerHeight + spacing + pitch
+        if y < pinnedBottom { return (y - pinnedTop) / pitch }
+        if y < looseTop { return CGFloat(pinnedCount) }
+        return CGFloat(pinnedCount) + (y - looseTop) / pitch
+    }
+}
