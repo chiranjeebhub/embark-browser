@@ -256,13 +256,9 @@ final class BrowserStore {
         showToast(markdown ? "Copied Markdown link" : "Copied URL", symbol: markdown ? "text.badge.checkmark" : "link")
     }
 
-    /// Shows a toast for a moment; a newer one replaces it.
+    /// Shows a toast for a moment (ToastView hides it); a newer one replaces it.
     func showToast(_ message: String, symbol: String) {
-        let toast = Toast(message: message, symbol: symbol)
-        self.toast = toast
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
-            if self?.toast?.id == toast.id { self?.toast = nil }
-        }
+        toast = Toast(message: message, symbol: symbol)
     }
 
     // MARK: Favorites

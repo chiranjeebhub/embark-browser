@@ -69,6 +69,7 @@ struct TabSwitcherView: View {
 /// "Copied URL" and the like: a small pill that drops in from the top of the window.
 struct ToastView: View {
     let toast: Toast
+    @Environment(BrowserStore.self) private var store
 
     var body: some View {
         HStack(spacing: 8) {
@@ -80,5 +81,9 @@ struct ToastView: View {
         .glassEffect(.regular, in: .capsule)
         .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
         .allowsHitTesting(false)
+        .task(id: toast.id) {
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled, store.toast?.id == toast.id { store.toast = nil }
+        }
     }
 }
