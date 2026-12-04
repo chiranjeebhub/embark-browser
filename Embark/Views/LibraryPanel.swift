@@ -129,7 +129,7 @@ struct LibrarySpacesWindow: View {
     @Environment(BrowserStore.self) private var store
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     /// The card being dragged, where it started in the row, and how far the pointer has moved.
-    @State private var dragging: (id: Space.ID, startIndex: Int, translation: CGFloat)?
+    @State private var dragging: (id: Space.ID, startIndex: Int, translation: CGSize)?
     @Environment(PagePool.self) private var pool
     /// The tab being dragged and where the pointer is on the board.
     @State private var tabDrag: (item: SpaceOutline.Item, location: CGPoint)?
@@ -159,7 +159,7 @@ struct LibrarySpacesWindow: View {
                                                            value: [space.id: proxy.frame(in: .named(Self.board))])
                                 }
                             }
-                            .offset(x: offset(for: space.id))
+                            .offset(offset(for: space.id))
                             .zIndex(dragging?.id == space.id ? 1 : 0)
                     }
                 }
@@ -232,20 +232,21 @@ struct LibrarySpacesWindow: View {
         if changedProfile { pool.close(id) }
     }
 
-    /// The dragged card stays under the pointer: its offset is the pointer's travel, less the
-    /// slots it has already moved through.
-    private func offset(for id: Space.ID) -> CGFloat {
-        guard let dragging, dragging.id == id, let index = store.spaces.firstIndex(where: { $0.id == id }) else { return 0 }
-        return dragging.translation - CGFloat(index - dragging.startIndex) * (Self.cardWidth + Self.cardSpacing)
+    /// The dragged card stays under the pointer, up and down as well as across: its offset is
+    /// the pointer's travel, less the slots it has already moved through.
+    private func offset(for id: Space.ID) -> CGSize {
+        guard let dragging, dragging.id == id, let index = store.spaces.firstIndex(where: { $0.id == id }) else { return .zero }
+        let slots = CGFloat(index - dragging.startIndex) * (Self.cardWidth + Self.cardSpacing)
+        return CGSize(width: dragging.translation.width - slots, height: dragging.translation.height)
     }
 
     /// Follows the pointer, and once the card is more than halfway over a neighbor, the two
     /// swap places so the others slide out of its way.
-    private func drag(_ id: Space.ID, by translation: CGFloat) {
+    private func drag(_ id: Space.ID, by translation: CGSize) {
         guard let index = store.spaces.firstIndex(where: { $0.id == id }) else { return }
         let startIndex = dragging?.id == id ? dragging?.startIndex ?? index : index
         dragging = (id, startIndex, translation)
-        let target = SpaceOutline.dropIndex(start: startIndex, translation: translation,
+        let target = SpaceOutline.dropIndex(start: startIndex, translation: translation.width,
                                             pitch: Self.cardWidth + Self.cardSpacing, count: store.spaces.count)
         if target != index {
             withAnimation(.snappy(duration: 0.25)) { store.moveSpace(id, to: store.spaces[target].id) }
@@ -279,8 +280,8 @@ private struct SpaceCard: View {
     let isDragging: Bool
     /// The tab being dragged on the board, dimmed where it still sits.
     let draggedTab: BrowserTab.ID?
-    /// How far the pointer has moved sideways since the drag began.
-    let onDragChanged: (CGFloat) -> Void
+    /// How far the pointer has moved since the drag began.
+    let onDragChanged: (CGSize) -> Void
     let onDragEnded: () -> Void
     /// A tab of this card is dragged: the tab, and where the pointer is on the board.
     let onTabDragChanged: (SpaceOutline.Item, CGPoint) -> Void
@@ -288,14 +289,14 @@ private struct SpaceCard: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var systemScheme
-    @State private var showsEditor = false
+    @State private var editing: SpaceEdit?
     @State private var confirmsDelete = false
 
     /// Dragging the card's name or its handle moves the card. Measured in the window, so the
     /// card moving under the pointer doesn't feed back into the drag.
     private var moveGesture: some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .global)
-            .onChanged { onDragChanged($0.translation.width) }
+            .onChanged { onDragChanged($0.translation) }
             .onEnded { _ in onDragEnded() }
     }
 
@@ -338,28 +339,7 @@ private struct SpaceCard: View {
         .scaleEffect(isDragging ? 1.02 : 1)
         .animation(.snappy(duration: 0.18), value: isDragging)
         .environment(\.colorScheme, scheme)
-        .confirmationDialog("Delete “\(space.name)”?", isPresented: $confirmsDelete) {
-            if let profile = store.profileOnlyUsed(by: space) {
-                Button("Delete Space and “\(profile.name)” Profile", role: .destructive) {
-                    let removed = store.deleteSpaceAndProfile(space.id)
-                    for page in removed.pages { pool.close(page) }
-                    if let profile = removed.profile { pool.removeData(for: profile) }
-                }
-                Button("Delete Space, Keep Profile") {
-                    for page in store.deleteSpace(space.id) { pool.close(page) }
-                }
-            } else {
-                Button("Delete Space", role: .destructive) {
-                    for page in store.deleteSpace(space.id) { pool.close(page) }
-                }
-            }
-        } message: {
-            if let profile = store.profileOnlyUsed(by: space) {
-                Text("Its tabs, folders and favorites are removed. No other space uses the “\(profile.name)” profile: delete it too to remove its logins, cookies and history.")
-            } else {
-                Text("Its tabs, folders and favorites are removed. Its profile and logins stay.")
-            }
-        }
+        .contextMenu { SpaceMenuItems(space: space, editing: $editing, confirmsDelete: $confirmsDelete, showsManageSpaces: false) }
     }
 
     private var header: some View {
@@ -367,14 +347,14 @@ private struct SpaceCard: View {
             SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
             Text(space.name).lineLimit(1).fontWeight(.semibold)
             Spacer(minLength: 0)
-            Button { showsEditor = true } label: {
+            Button { editing = .theme } label: {
                 Image(systemName: "paintbrush.pointed.fill").font(.system(size: 12))
                     .frame(width: 24, height: 24).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("Edit Space")
-            .popover(isPresented: $showsEditor, arrowEdge: .bottom) { EditSpacePopover(spaceID: space.id) }
+            .help("Edit Theme Color")
         }
+        .spaceEditing(space, editing: $editing, confirmsDelete: $confirmsDelete, arrowEdge: .bottom)
         .foregroundStyle(.primary.opacity(0.55))
         .padding(.horizontal, 9)
         .frame(height: TabListLayout.rowHeight)
@@ -392,10 +372,8 @@ private struct SpaceCard: View {
             Spacer()
             Menu {
                 Button("Open Space") { open(tab: nil) }
-                Button("Edit Space…") { showsEditor = true }
                 Divider()
-                Button("Delete Space…", role: .destructive) { confirmsDelete = true }
-                    .disabled(store.spaces.count < 2)
+                SpaceMenuItems(space: space, editing: $editing, confirmsDelete: $confirmsDelete, showsManageSpaces: false)
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 26, height: 26).contentShape(.rect)
             }

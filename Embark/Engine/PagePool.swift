@@ -824,8 +824,15 @@ final class PagePool: BrowserPageDelegate {
 
     func page(_ page: BrowserPage, didChangeFavicon png: Data?) {
         guard let id = tabIDs[ObjectIdentifier(page)], !privatePages.contains(id), let png,
-              let url = store?.library.spaces.lazy.compactMap({ $0.pageTab(id) }).first?.url else { return }
+              let spaces = store?.library.spaces,
+              let url = spaces.lazy.compactMap({ $0.pageTab(id) }).first?.url else { return }
         FaviconCache.shared.store(png, for: url)
+        // A favorite that redirects (to a sign-in page, say) shows the page's icon too, until
+        // its own site gives it one.
+        if let favorite = spaces.lazy.compactMap({ $0.favorite(withPage: id) }).first,
+           favorite.url.host() != url.host(), !FaviconCache.shared.hasIcon(for: favorite.url) {
+            FaviconCache.shared.store(png, for: favorite.url)
+        }
     }
 
     func page(_ page: BrowserPage, requestsCredentials request: CredentialRequest) {

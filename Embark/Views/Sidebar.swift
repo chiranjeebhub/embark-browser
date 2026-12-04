@@ -1740,9 +1740,10 @@ private struct BottomBar: View {
             HStack(spacing: 0) {
                 DownloadsButton()
                 Spacer(minLength: 8)
-                Button { showsNewMenu = true } label: { Image(systemName: "plus").font(.system(size: 16)) }
-                    .help("New")
-                    .popover(isPresented: $showsNewMenu, arrowEdge: .top) { NewMenu(isPresented: $showsNewMenu) }
+                Button { withAnimation(.snappy(duration: 0.18)) { showsNewMenu.toggle() } } label: {
+                    Image(systemName: "plus").font(.system(size: 16))
+                }
+                .help("New")
             }
             // When the glyphs don't fit, the other spaces shrink to dots, as in Arc.
             ViewThatFits(in: .horizontal) {
@@ -1776,8 +1777,97 @@ private struct BottomBar: View {
         }
         .buttonStyle(SidebarIconButtonStyle())
         .frame(height: 38)
+        // The + menu rises from the button inside the sidebar, as in Arc, instead of a
+        // popover centered on it that hangs over the page.
+        .overlay(alignment: .topTrailing) {
+            if showsNewMenu {
+                NewMenu(isPresented: $showsNewMenu)
+                    .padding(.bottom, SidebarCallout.arrowHeight)
+                    .glassEffect(.regular, in: SidebarCallout(arrowFromTrailing: SidebarIconButtonStyle.size / 2 + 6))
+                    .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                    // Its arrow over the + button's center, clear of the rounded corner.
+                    .offset(x: 6)
+                    .alignmentGuide(.top) { $0[.bottom] + 2 }
+                    .dismissesOnOutsideClick { withAnimation(.snappy(duration: 0.15)) { showsNewMenu = false } }
+                    .transition(.scale(scale: 0.94, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+        }
         // Line the outer glyphs up with the side margins.
         .padding(.horizontal, -5)
+    }
+}
+
+/// A menu card with a small arrow on its bottom edge, pointing down at the button it came from.
+struct SidebarCallout: Shape {
+    static let arrowHeight: CGFloat = 8
+    /// The arrow's tip, measured from the card's trailing edge.
+    var arrowFromTrailing: CGFloat
+    var cornerRadius: CGFloat = 12
+    private let halfWidth: CGFloat = 7
+
+    func path(in rect: CGRect) -> Path {
+        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - Self.arrowHeight)
+        var path = Path(roundedRect: body, cornerRadius: cornerRadius, style: .continuous)
+        let inset = cornerRadius + halfWidth
+        let tipX = min(max(rect.maxX - arrowFromTrailing, rect.minX + inset), rect.maxX - inset)
+        path.move(to: CGPoint(x: tipX - halfWidth, y: body.maxY - 0.5))
+        path.addQuadCurve(to: CGPoint(x: tipX, y: rect.maxY), control: CGPoint(x: tipX - 2, y: body.maxY + 1))
+        path.addQuadCurve(to: CGPoint(x: tipX + halfWidth, y: body.maxY - 0.5), control: CGPoint(x: tipX + 2, y: body.maxY + 1))
+        path.closeSubpath()
+        return path
+    }
+}
+
+extension View {
+    /// Closes a hand-made menu when the window is clicked anywhere else, Escape is pressed or the
+    /// window stops being key. The click that closes it does nothing else, as with a real menu.
+    func dismissesOnOutsideClick(_ dismiss: @escaping () -> Void) -> some View {
+        modifier(OutsideClickDismissal(dismiss: dismiss))
+    }
+}
+
+private struct OutsideClickDismissal: ViewModifier {
+    let dismiss: () -> Void
+    @State private var frame: CGRect = .zero
+    @State private var monitor: Any?
+    @State private var resignObserver: NSObjectProtocol?
+
+    func body(content: Content) -> some View {
+        content
+            .background { GeometryReader { Color.clear.onChange(of: $0.frame(in: .global), initial: true) { _, new in frame = new } } }
+            .onAppear { install() }
+            .onDisappear { remove() }
+    }
+
+    private func install() {
+        guard monitor == nil else { return }
+        let window = NSApp.keyWindow
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { event in
+            if event.type == .keyDown {
+                guard event.keyCode == 53 else { return event }
+                dismiss()
+                return nil
+            }
+            guard let window, event.window === window, let content = window.contentView else {
+                dismiss()
+                return event
+            }
+            let point = event.locationInWindow
+            let flipped = CGPoint(x: point.x, y: content.bounds.height - point.y)
+            if frame.contains(flipped) { return event }
+            dismiss()
+            return nil
+        }
+        resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { _ in
+            MainActor.assumeIsolated { dismiss() }
+        }
+    }
+
+    private func remove() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        monitor = nil
+        resignObserver = nil
     }
 }
 
@@ -1787,10 +1877,8 @@ private struct SpaceGlyph: View {
     /// 1 for the active space; between 0 and 1 while a swipe moves to or from it.
     let activeAmount: CGFloat
     @Environment(BrowserStore.self) private var store
-    @Environment(PagePool.self) private var pool
-    @Environment(\.openSettings) private var openSettings
     @State private var hovering = false
-    @State private var showsEditor = false
+    @State private var editing: SpaceEdit?
     @State private var confirmsDelete = false
 
     var body: some View {
@@ -1811,42 +1899,8 @@ private struct SpaceGlyph: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(space.name)
-        .contextMenu {
-            Button("Edit Space…") { showsEditor = true }
-            Picker("Profile", selection: Binding(get: { space.profileID }, set: { id in
-                for page in store.setProfile(id, for: space.id) { pool.close(page) }
-            })) {
-                ForEach(store.profiles) { profile in Text(profile.name).tag(profile.id) }
-            }
-            .pickerStyle(.menu)
-            Button("Edit Profiles…") { openSettings(.profiles) }
-            Divider()
-            Button("Delete Space…", role: .destructive) { confirmsDelete = true }
-                .disabled(store.spaces.count < 2)
-        }
-        .popover(isPresented: $showsEditor, arrowEdge: .top) { EditSpacePopover(spaceID: space.id) }
-        .confirmationDialog("Delete “\(space.name)”?", isPresented: $confirmsDelete) {
-            if let profile = store.profileOnlyUsed(by: space) {
-                Button("Delete Space and “\(profile.name)” Profile", role: .destructive) {
-                    let removed = store.deleteSpaceAndProfile(space.id)
-                    for page in removed.pages { pool.close(page) }
-                    if let profile = removed.profile { pool.removeData(for: profile) }
-                }
-                Button("Delete Space, Keep Profile") {
-                    for page in store.deleteSpace(space.id) { pool.close(page) }
-                }
-            } else {
-                Button("Delete Space", role: .destructive) {
-                    for page in store.deleteSpace(space.id) { pool.close(page) }
-                }
-            }
-        } message: {
-            if let profile = store.profileOnlyUsed(by: space) {
-                Text("Its tabs, folders and favorites are removed. No other space uses the “\(profile.name)” profile: delete it too to remove its logins, cookies and history.")
-            } else {
-                Text("Its tabs, folders and favorites are removed. Its profile and logins stay.")
-            }
-        }
+        .contextMenu { SpaceMenuItems(space: space, editing: $editing, confirmsDelete: $confirmsDelete) }
+        .spaceEditing(space, editing: $editing, confirmsDelete: $confirmsDelete)
         .animation(.snappy(duration: 0.15), value: hovering)
     }
 

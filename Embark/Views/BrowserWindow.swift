@@ -130,6 +130,10 @@ struct BrowserWindow: View {
         }
         .background { WindowBackground(theme: theme).ignoresSafeArea() }
         .preferredColorScheme(colorScheme(for: theme.appearance))
+        // Each space has its own light or dark. SwiftUI never resets the window after a dark
+        // space when the next one follows the system, so the window is told directly.
+        .onChange(of: theme.appearance, initial: true) { applyAppearance(theme.appearance) }
+        .onChange(of: window) { applyAppearance(theme.appearance) }
         .ignoresSafeArea(.container, edges: .top)
         .animation(.smooth(duration: 0.35), value: store.selectedSpaceID)
         .task { await sleepIdleTabs() }
@@ -169,6 +173,17 @@ struct BrowserWindow: View {
             enteredFullScreenForPage = false
             if isFullScreen { window.toggleFullScreen(nil) }
         }
+    }
+
+    private func applyAppearance(_ appearance: SpaceTheme.Appearance) {
+        guard let window else { return }
+        let named: NSAppearance? = switch appearance {
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        case .system: nil
+        }
+        // After SwiftUI has applied its own scheme for this change.
+        DispatchQueue.main.async { if window.appearance != named { window.appearance = named } }
     }
 
     private func colorScheme(for appearance: SpaceTheme.Appearance) -> ColorScheme? {

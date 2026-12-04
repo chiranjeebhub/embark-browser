@@ -3,8 +3,10 @@ import ImageIO
 import Observation
 
 /// Site icons as pages report them, kept on disk by host so favorites and tabs show them
-/// before their pages load. Sites never visited show a letter instead: asking a web service
-/// for icons would tell it every site in the sidebar.
+/// before their pages load. A site with no saved icon (a favorite synced from another Mac, or
+/// imported bookmarks) has it fetched from the site itself, without cookies; never from a
+/// third-party icon service, which would learn every site in the sidebar. Until it arrives,
+/// the site shows its first letter.
 ///
 /// Each site's icon is observed on its own, so an icon arriving redraws only the rows showing
 /// that site. Icons are decoded and written off the main thread.
@@ -105,9 +107,85 @@ final class FaviconCache {
             if let png = try? Data(contentsOf: file(for: host)), let image = Self.decode(png) {
                 icon.png = png
                 icon.setImageWithoutNotifying(image)
+            } else {
+                fetchFromSite(url, host: host)
             }
         }
         return icon.image
+    }
+
+    /// Whether a site already has an icon saved.
+    func hasIcon(for url: URL) -> Bool {
+        guard let host = Self.key(for: url) else { return false }
+        if icons[host]?.png != nil { return true }
+        return knownHostsOnDisk?.contains(host) ?? FileManager.default.fileExists(atPath: file(for: host).path)
+    }
+
+    // MARK: Fetching from the site
+
+    /// Hosts already asked this launch, so a site without an icon isn't asked again and again.
+    private var fetchedHosts: Set<String> = []
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 8
+        config.httpMaximumConnectionsPerHost = 2
+        return URLSession(configuration: config)
+    }()
+
+    private func fetchFromSite(_ url: URL, host: String) {
+        guard url.scheme == "https" || url.scheme == "http", fetchedHosts.insert(host).inserted,
+              let origin = URL(string: "https://\(url.host() ?? host)") else { return }
+        Task.detached(priority: .utility) {
+            guard let png = await Self.siteIcon(origin: origin) else { return }
+            await MainActor.run {
+                let cache = FaviconCache.shared
+                // A page may have reported its icon meanwhile; that one wins.
+                guard cache.icon(for: host).png == nil else { return }
+                cache.store(png, for: url)
+            }
+        }
+    }
+
+    /// The site's own icon as PNG: the icon its home page links to, then /favicon.ico, then
+    /// /apple-touch-icon.png.
+    nonisolated private static func siteIcon(origin: URL) async -> Data? {
+        var candidates: [URL] = []
+        if let (data, response) = try? await session.data(from: origin),
+           let html = String(data: data.prefix(256 * 1024), encoding: .utf8) ?? String(data: data.prefix(256 * 1024), encoding: .isoLatin1) {
+            let base = response.url ?? origin
+            candidates += FaviconLinks.hrefs(in: html).compactMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+        }
+        candidates += ["/favicon.ico", "/apple-touch-icon.png"].compactMap { URL(string: $0, relativeTo: origin)?.absoluteURL }
+        for candidate in candidates.prefix(6) {
+            guard let (data, response) = try? await session.data(from: candidate),
+                  (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty,
+                  let png = pngIcon(from: data) else { continue }
+            return png
+        }
+        return nil
+    }
+
+    /// A bitmap icon (ICO, PNG, GIF, JPEG) as a PNG of the representation nearest 64px.
+    nonisolated private static func pngIcon(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { return nil }
+        var best: CGImage?
+        for index in 0..<count {
+            guard let image = CGImageSourceCreateImageAtIndex(source, index, nil), image.width >= 16 else { continue }
+            if let current = best {
+                if abs(image.width - 64) < abs(current.width - 64) { best = image }
+            } else {
+                best = image
+            }
+        }
+        guard let best else { return nil }
+        let rep = NSBitmapImageRep(cgImage: best)
+        return rep.representation(using: .png, properties: [:])
     }
 
     /// Saves a page's icon for its site. Decodes and writes off the main thread.
