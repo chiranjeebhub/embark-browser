@@ -8,7 +8,7 @@ import math, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 660, 400
-APP_X, APPS_X, ICON_Y = 180, 480, 150   # icon centres; settings.py places the icons to match
+APP_X, APPS_X, ICON_Y = 180, 480, 154   # icon centres; settings.py places the icons to match
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def font(size):
@@ -28,7 +28,7 @@ def draw(scale):
     image = Image.new("RGB", (w, h), FRAME)
     d = ImageDraw.Draw(image)
     # A paper card holds the two icons; the instruction sits on the blue below it.
-    d.rounded_rectangle([34 * scale, 30 * scale, (W - 34) * scale, 300 * scale], radius=22 * scale, fill=CARD)
+    d.rounded_rectangle([34 * scale, 28 * scale, (W - 34) * scale, 292 * scale], radius=22 * scale, fill=CARD)
 
     # A hand-drawn wavy arrow from the app to Applications.
     x0, x1, y = (APP_X + 92) * scale, (APPS_X - 96) * scale, ICON_Y * scale
@@ -50,7 +50,8 @@ def draw(scale):
     title = font(27 * scale)
     text = "Drag Kite to Applications"
     tw = d.textlength(text, font=title)
-    d.text(((w - tw) / 2, 350 * scale), text, font=title, fill=(255, 255, 255), anchor="lm")
+    # Kept clear of the bottom edge: Finder's path bar covers it for people who show one.
+    d.text(((w - tw) / 2, 334 * scale), text, font=title, fill=(255, 255, 255), anchor="lm")
 
     # A little grain, as on Kite's themes.
     noise = Image.effect_noise((w, h), 10).convert("L")

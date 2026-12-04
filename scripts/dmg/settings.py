@@ -12,7 +12,8 @@ badge_icon = None
 icon = defines.get("icon")
 
 background = defines["background"]
-window_rect = ((200, 160), (660, 400))
+# 28 points taller than the picture, for the title bar.
+window_rect = ((200, 160), (660, 428))
 default_view = "icon-view"
 show_status_bar = False
 show_tab_view = False
@@ -27,4 +28,4 @@ arrange_by = None
 icon_size = 112
 text_size = 13
 label_pos = "bottom"
-icon_locations = {name: (180, 142), "Applications": (480, 142)}
+icon_locations = {name: (180, 146), "Applications": (480, 146)}
