@@ -2,13 +2,13 @@ import Foundation
 
 /// The Library's sections, shown down its left rail.
 enum LibrarySection: String, CaseIterable, Identifiable {
-    case media, downloads, spaces, archived
+    case downloads, notes, spaces, archived
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .media: "Media"
+        case .notes: "Notes"
         case .downloads: "Downloads"
         case .spaces: "Spaces"
         case .archived: "Archived Tabs"
@@ -17,7 +17,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .media: "photo.on.rectangle.angled"
+        case .notes: "note.text"
         case .downloads: "arrow.down.circle"
         case .spaces: "square.on.square"
         case .archived: "archivebox"
@@ -26,7 +26,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 
     var searchPrompt: String {
         switch self {
-        case .media: "Search Media…"
+        case .notes: "Search Notes…"
         case .downloads: "Search Downloads…"
         case .spaces: "Search Spaces…"
         case .archived: "Search Archived Tabs…"
@@ -44,11 +44,6 @@ struct LibraryFile: Identifiable, Equatable, Sendable {
 }
 
 enum LibraryFiles {
-    /// What Media shows: screenshots, pictures and recordings.
-    static let mediaExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "heic", "gif", "webp", "tiff", "bmp", "mov", "mp4", "m4v",
-    ]
-
     /// The newest files directly inside the folders, newest first. Hidden files, folders and
     /// unfinished downloads are left out; `extensions` narrows it to those kinds.
     static func recent(in folders: [URL], extensions: Set<String>? = nil, limit: Int = 200) -> [LibraryFile] {

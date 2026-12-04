@@ -35,3 +35,35 @@ extension Space {
         tabs[index].lastActive = .now
     }
 }
+
+/// The Library's Notes: every note in every space, last edited first.
+enum LibraryNotes {
+    struct Item: Identifiable, Equatable {
+        let tab: BrowserTab
+        let spaceID: Space.ID
+        let spaceName: String
+        let spaceIcon: String?
+        var id: BrowserTab.ID { tab.id }
+        var title: String { tab.displayTitle }
+        /// The first line of text after the title, for the row's second line.
+        var preview: String { LibraryNotes.preview(of: tab.note ?? "") }
+    }
+
+    static func items(in spaces: [Space], matching query: String = "") -> [Item] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return spaces.flatMap { space in
+            space.tabs.filter(\.isNote).map { Item(tab: $0, spaceID: space.id, spaceName: space.name, spaceIcon: space.icon) }
+        }
+        .filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
+            || ($0.tab.note ?? "").localizedCaseInsensitiveContains(query) }
+        .sorted { $0.tab.lastActive > $1.tab.lastActive }
+    }
+
+    /// The text after the first line, on one line, or nothing for a note that's only a title.
+    static func preview(of text: String) -> String {
+        let lines = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return String(lines.dropFirst().joined(separator: " ").prefix(120))
+    }
+}

@@ -14,7 +14,6 @@ enum PreferenceKey {
     /// The "Drag to add Favorites" card was dismissed.
     static let hidesFavoritesHint = "hidesFavoritesHint"
     /// The Library's Media section may list pictures from Desktop and Downloads.
-    static let showsLibraryMedia = "showsLibraryMedia"
     static let peeksAtEdge = "peeksAtEdge"
     static let newSpaceTheme = "newSpaceTheme"
     static let blocksThirdPartyCookies = "blocksThirdPartyCookies"

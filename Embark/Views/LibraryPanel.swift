@@ -21,7 +21,7 @@ struct LibraryPanel: View {
                 SearchField(prompt: store.librarySection.searchPrompt, text: $query)
                 Group {
                     switch store.librarySection {
-                    case .media: LibraryMediaList(query: query)
+                    case .notes: LibraryNotesList(query: query)
                     case .downloads: LibraryDownloadsList(query: query)
                     // Spaces takes over the window instead (see LibrarySpacesWindow).
                     case .spaces: Color.clear
@@ -595,50 +595,80 @@ private func loadFiles(in folders: [URL], extensions: Set<String>? = nil) async 
 
 // MARK: - Sections
 
-/// Screenshots, pictures and recordings from Desktop and Downloads. Off until asked for, since
-/// macOS asks before an app may read those folders.
-private struct LibraryMediaList: View {
+/// Every note in every space, last edited first: click one to open it in its space.
+private struct LibraryNotesList: View {
     let query: String
-    @AppStorage(PreferenceKey.showsLibraryMedia) private var showsMedia = false
-    @State private var files: [LibraryFile] = []
-    @State private var loaded = false
+    @Environment(BrowserStore.self) private var store
 
     var body: some View {
-        if !showsMedia {
-            VStack(spacing: 10) {
-                Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Color.accentColor)
-                Text("Your Media in the Library").font(.system(size: 14, weight: .semibold))
-                Text("Grab screenshots, images and videos from your Desktop and Downloads without leaving Kite.")
-                    .font(.system(size: 12)).multilineTextAlignment(.center).foregroundStyle(.primary.opacity(0.75))
-                Button { showsMedia = true } label: {
-                    Text("Show Media").font(.system(size: 13, weight: .semibold))
-                        .frame(maxWidth: .infinity).frame(height: 34)
-                }
-                .buttonStyle(.borderedProminent)
-                Label("Media never leaves your computer.", systemImage: "lock.shield")
-                    .font(.system(size: 11)).foregroundStyle(.primary.opacity(0.55))
+        let notes = LibraryNotes.items(in: store.spaces, matching: query)
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: newNote) {
+                Label("New Note", systemImage: "square.and.pencil")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
             }
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.primary.opacity(0.08)))
-            .padding(.top, 40)
-            .frame(maxHeight: .infinity, alignment: .top)
-        } else {
-            let shown = files.filter { LibraryGroups.matches($0.name, query: query) }
-            Group {
-                if shown.isEmpty && loaded {
-                    LibraryEmpty(symbol: "photo.on.rectangle.angled", title: "No Media",
-                                 detail: query.isEmpty ? "Screenshots and pictures on your Desktop and in Downloads show up here." : "Nothing matches “\(query)”.")
-                } else {
-                    LibraryGroupedList(groups: LibraryGroups.grouped(shown) { $0.modified }) { LibraryFileRow(file: $0) }
+            .buttonStyle(.plain)
+            .modifier(LibraryRowBackground())
+            if notes.isEmpty {
+                LibraryEmpty(symbol: "note.text", title: query.isEmpty ? "No Notes" : "No Matches",
+                             detail: query.isEmpty ? "Notes you write in any space show up here. Make one with New Note or ⌃N."
+                                                   : "No note mentions “\(query)”.")
+            } else {
+                LibraryGroupedList(groups: LibraryGroups.grouped(notes) { $0.tab.lastActive }) { note in
+                    LibraryNoteRow(note: note)
+                        .onTapGesture { open(note) }
                 }
-            }
-            .task {
-                let home = FileManager.default.homeDirectoryForCurrentUser
-                files = await loadFiles(in: [home.appending(path: "Desktop"), PagePool.downloadsFolder],
-                                        extensions: LibraryFiles.mediaExtensions)
-                loaded = true
             }
         }
+    }
+
+    private func open(_ note: LibraryNotes.Item) {
+        withAnimation(.snappy(duration: 0.2)) {
+            store.selectSpace(note.spaceID)
+            store.selectTab(note.id)
+            store.isLibraryOpen = false
+        }
+    }
+
+    private func newNote() {
+        withAnimation(.snappy(duration: 0.2)) {
+            store.newNote()
+            store.isLibraryOpen = false
+        }
+    }
+}
+
+private struct LibraryNoteRow: View {
+    let note: LibraryNotes.Item
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "note.text")
+                .font(.system(size: 14))
+                .foregroundStyle(.primary.opacity(0.75))
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.primary.opacity(0.08)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(note.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                if !note.preview.isEmpty {
+                    Text(note.preview).font(.system(size: 12)).foregroundStyle(.primary.opacity(0.65)).lineLimit(2)
+                }
+                HStack(spacing: 5) {
+                    SpaceIconView(icon: note.spaceIcon, name: note.spaceName, size: 10).frame(width: 12)
+                    Text(note.spaceName)
+                    Text("·")
+                    Text(note.tab.lastActive, format: .relative(presentation: .named))
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(.primary.opacity(0.5))
+                .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .modifier(LibraryRowBackground())
+        .help(note.title)
     }
 }
 

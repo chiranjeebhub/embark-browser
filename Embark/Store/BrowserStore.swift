@@ -46,7 +46,7 @@ final class BrowserStore {
     var isSidebarVisible = true
     /// The Library shows in the sidebar's place, on this section.
     var isLibraryOpen = false
-    var librarySection = LibrarySection.media
+    var librarySection = LibrarySection.downloads
     /// The next tab opened from the command bar joins this tab in a split (New Split).
     var pendingSplitTabID: BrowserTab.ID?
     /// The sidebar shows the Create a Space form instead of favorites and tabs.
@@ -277,8 +277,9 @@ final class BrowserStore {
     }
 
     /// Shows the Library (and the sidebar, if hidden), on a section if one is given.
+    /// Opens on Downloads unless asked for another section.
     func openLibrary(_ section: LibrarySection? = nil) {
-        if let section { librarySection = section }
+        librarySection = section ?? .downloads
         isSidebarVisible = true
         isLibraryOpen = true
     }

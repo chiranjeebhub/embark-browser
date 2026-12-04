@@ -203,7 +203,7 @@ struct LibraryTests {
         }
         try FileManager.default.createDirectory(at: folder.appending(path: "sub.png"), withIntermediateDirectories: true)
         #expect(LibraryFiles.recent(in: [folder]).map(\.name) == ["notes.txt", "new.PNG", "old.png"])
-        #expect(LibraryFiles.recent(in: [folder], extensions: LibraryFiles.mediaExtensions).map(\.name) == ["new.PNG", "old.png"])
+        #expect(LibraryFiles.recent(in: [folder], extensions: ["png"]).map(\.name) == ["new.PNG", "old.png"])
         #expect(LibraryFiles.recent(in: [folder], limit: 1).map(\.name) == ["notes.txt"])
     }
 
