@@ -1707,6 +1707,14 @@ private struct BottomBar: View {
                     Image(systemName: showsNewMenu ? "xmark" : "plus")
                         .font(.system(size: showsNewMenu ? 14 : 16))
                         .contentTransition(.symbolEffect(.replace))
+                        .background {
+                            // The open menu's button sits on a soft tile, as in Arc.
+                            if showsNewMenu {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(.primary.opacity(0.16))
+                                    .frame(width: 30, height: 28)
+                            }
+                        }
                 }
                 .help(showsNewMenu ? "Close" : "New")
             }
@@ -1747,43 +1755,19 @@ private struct BottomBar: View {
         .overlay(alignment: .bottomTrailing) {
             if showsNewMenu {
                 NewMenu(isPresented: $showsNewMenu)
-                    .padding(.bottom, SidebarCallout.arrowHeight)
                     // Its own height, not the 38pt bar's the overlay offers it.
                     .fixedSize()
-                    .glassEffect(.regular, in: SidebarCallout(arrowFromTrailing: SidebarIconButtonStyle.size / 2 + 3))
-                    .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
                     .dismissesOnOutsideClick { withAnimation(.snappy(duration: 0.15)) { showsNewMenu = false } }
                     .transition(.scale(scale: 0.94, anchor: .bottomTrailing).combined(with: .opacity))
-                    // Its arrow over the + button's center, clear of the rounded corner.
-                    .offset(x: 3)
-                    // Lifted off the bar's bottom edge by the bar's height: the arrow's tip
-                    // sits just above the + button.
-                    .padding(.bottom, Self.barHeight + 2)
+                    // Clear of the sidebar's edge, and just above the bar.
+                    .padding(.trailing, 10)
+                    .padding(.bottom, Self.barHeight + 4)
             }
         }
         // Line the outer glyphs up with the side margins.
         .padding(.horizontal, -5)
-    }
-}
-
-/// A menu card with a small arrow on its bottom edge, pointing down at the button it came from.
-struct SidebarCallout: Shape {
-    static let arrowHeight: CGFloat = 8
-    /// The arrow's tip, measured from the card's trailing edge.
-    var arrowFromTrailing: CGFloat
-    var cornerRadius: CGFloat = 10
-    private let halfWidth: CGFloat = 7
-
-    func path(in rect: CGRect) -> Path {
-        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - Self.arrowHeight)
-        var path = Path(roundedRect: body, cornerRadius: cornerRadius, style: .continuous)
-        let inset = cornerRadius + halfWidth
-        let tipX = min(max(rect.maxX - arrowFromTrailing, rect.minX + inset), rect.maxX - inset)
-        path.move(to: CGPoint(x: tipX - halfWidth, y: body.maxY - 0.5))
-        path.addQuadCurve(to: CGPoint(x: tipX, y: rect.maxY), control: CGPoint(x: tipX - 2, y: body.maxY + 1))
-        path.addQuadCurve(to: CGPoint(x: tipX + halfWidth, y: body.maxY - 0.5), control: CGPoint(x: tipX + 2, y: body.maxY + 1))
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -1945,14 +1929,14 @@ private struct NewMenu: View {
         VStack(alignment: .leading, spacing: 2) {
             row("plus.square.on.square", "New Space", nil) { store.isCreatingSpace = true }
             row("folder", "New Folder", .newFolder) { store.addFolder() }
-            Divider().padding(.vertical, 5).padding(.horizontal, 6)
+            Divider().padding(.vertical, 4).padding(.horizontal, 10)
             row("doc.text", "New Note", .newNote) { store.newNote() }
-            Divider().padding(.vertical, 5).padding(.horizontal, 6)
+            Divider().padding(.vertical, 4).padding(.horizontal, 10)
             row("rectangle.split.2x1", "New Split", .newSplit) { store.startNewSplit() }
             row("plus.square", "New Tab", .newTab) { store.isCommandBarOpen = true }
         }
-        .padding(8)
-        .frame(width: 256)
+        .padding(6)
+        .frame(width: 216)
     }
 
     @AppStorage(PreferenceKey.shortcuts) private var shortcutData = Data()
@@ -2010,20 +1994,20 @@ private struct MenuRow: View {
     }
 
     private var large: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 11) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: 26)
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(width: 22)
             }
-            Text(title).font(.system(size: 14, weight: .medium)).lineLimit(1)
-            Spacer(minLength: 14)
+            Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 12)
             if let shortcut {
-                Text(shortcut).font(.system(size: 13)).foregroundStyle(.secondary)
+                Text(shortcut).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
         .foregroundStyle(.primary.opacity(isEnabled ? 1 : 0.35))
         .padding(.horizontal, 10)
-        .frame(height: 38)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(highlighted ? 0.12 : 0)))
+        .frame(height: 34)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(highlighted ? 0.07 : 0)))
         .contentShape(.rect)
         .animation(.easeOut(duration: 0.1), value: highlighted)
     }
