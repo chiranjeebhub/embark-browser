@@ -131,7 +131,10 @@ struct CommandBar: View {
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         }
         .cardShadow(cornerRadius: 22, style: .continuous, color: .black.opacity(0.28), radius: 40, y: 18)
-        .animation(.snappy(duration: 0.18), value: results.map(\.id))
+        // The panel grows and shrinks smoothly as the list does. Rows changing in place
+        // (most keystrokes) swap at once, instead of animating the glass panel and every row
+        // through a dozen frames per key.
+        .animation(.snappy(duration: 0.18), value: results.count)
     }
 
     /// With nothing typed, the results are the open tabs and then recent pages; each gets a

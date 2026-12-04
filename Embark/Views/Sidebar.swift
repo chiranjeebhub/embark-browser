@@ -1313,6 +1313,9 @@ private struct TabRow: View {
                     .onAppear { draftName = tab.displayTitle }
             } else {
                 Text(tab.displayTitle).lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+                    // The weight changes at once while the highlight slides: animating it redrew
+                    // the text of both rows in software on every frame of a tab switch.
+                    .animation(nil, value: isSelected)
             }
             Spacer(minLength: 0)
             if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id) }
@@ -1521,6 +1524,9 @@ private struct SplitRow: View {
                             .onAppear { draftName = split.name ?? "" }
                     } else {
                         Text(split.name ?? "").lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+                            // The weight changes at once while the highlight slides: animating it redrew
+                            // the text of both rows in software on every frame of a tab switch.
+                            .animation(nil, value: isSelected)
                     }
                     Spacer(minLength: 0)
                     ForEach(tabs.filter { TabSpeakerButton.shows($0.id, in: pool) }) { TabSpeakerButton(tabID: $0.id, size: 9) }
@@ -1534,6 +1540,9 @@ private struct SplitRow: View {
                     HStack(spacing: 6) {
                         FaviconView(url: tab.url, size: 14)
                         Text(tab.displayTitle).lineLimit(1).fontWeight(isSelected ? .semibold : .regular)
+                            // The weight changes at once while the highlight slides: animating it redrew
+                            // the text of both rows in software on every frame of a tab switch.
+                            .animation(nil, value: isSelected)
                         if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id, size: 9) }
                     }
                     .padding(.horizontal, 8)

@@ -20,6 +20,9 @@ struct BrowserWindow: View {
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     @AppStorage(PreferenceKey.peeksAtEdge) private var peeksAtEdge = true
     @AppStorage(PreferenceKey.sidebarWidth) private var sidebarWidth = Double(Sidebar.standardWidth)
+    /// The width while the edge is being dragged; saved to the preference when the drag ends,
+    /// not on every frame.
+    @State private var draggedSidebarWidth: Double?
 
     /// The page card's margin from the window, and its corners: small and square-ish, as in Arc.
     static let pageInset: CGFloat = 10
@@ -33,7 +36,7 @@ struct BrowserWindow: View {
 
     /// The dragged width; at least the Library's while it shows.
     private var currentSidebarWidth: CGFloat {
-        let width = Sidebar.clampedWidth(sidebarWidth)
+        let width = Sidebar.clampedWidth(draggedSidebarWidth ?? sidebarWidth)
         return store.isLibraryOpen ? max(width, LibraryPanel.minWidth) : width
     }
 
@@ -43,7 +46,12 @@ struct BrowserWindow: View {
             // Drag the edge next to the page to resize, as in Arc; double-click it to reset.
             .overlay(alignment: sidebarSide == .right ? .leading : .trailing) {
                 // Inside the sidebar's edge: the page's own view would take the pointer past it.
-                SidebarResizeHandle(width: $sidebarWidth, growsRightward: sidebarSide != .right)
+                SidebarResizeHandle(width: sidebarWidth, growsRightward: sidebarSide != .right,
+                                    onDrag: { draggedSidebarWidth = $0 },
+                                    onEnd: { width in
+                                        if let width { sidebarWidth = width }
+                                        draggedSidebarWidth = nil
+                                    })
             }
             .transition(.move(edge: sidebarEdge).combined(with: .opacity))
     }
@@ -607,7 +615,10 @@ private struct PageLoadingGlow: View {
         let isLoading = pool.loadingProgress[tabID] != nil
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 3)
+            // Blurred once into a texture; the pulse only fades it, instead of the window
+            // server blurring the page-sized ring again on every frame while a page loads.
             RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 10).blur(radius: 10)
+                .drawingGroup()
                 .opacity(pulse ? 1 : 0.55)
         }
         .opacity(isLoading ? 1 : 0)
@@ -626,10 +637,15 @@ private struct PageLoadingGlow: View {
 /// An invisible strip on the sidebar's edge by the page: dragging it resizes the sidebar, and a
 /// double-click puts it back to the standard width. The pointer turns into a resize arrow over it.
 private struct SidebarResizeHandle: View {
-    @Binding var width: Double
+    let width: Double
     /// True when the sidebar is on the left, so dragging right makes it wider.
     let growsRightward: Bool
+    /// The width as the edge follows the pointer.
+    let onDrag: (Double) -> Void
+    /// The drag is over: the width to keep (nil to keep the current one).
+    let onEnd: (Double?) -> Void
     @State private var startWidth: Double?
+    @State private var lastWidth: Double?
     @State private var isHovering = false
 
     var body: some View {
@@ -648,16 +664,21 @@ private struct SidebarResizeHandle: View {
                         let start = startWidth ?? Double(Sidebar.clampedWidth(width))
                         if startWidth == nil { startWidth = start }
                         let delta = value.translation.width * (growsRightward ? 1 : -1)
-                        width = Double(Sidebar.clampedWidth(start + delta))
+                        let next = Double(Sidebar.clampedWidth(start + delta))
+                        guard next != lastWidth else { return }
+                        lastWidth = next
+                        onDrag(next)
                     }
                     .onEnded { _ in
+                        onEnd(lastWidth)
                         startWidth = nil
+                        lastWidth = nil
                         if !isHovering { NSCursor.pop() }
                     }
             )
             // Alongside the drag, which would otherwise take the clicks.
             .simultaneousGesture(TapGesture(count: 2).onEnded {
-                withAnimation(.snappy(duration: 0.2)) { width = Double(Sidebar.standardWidth) }
+                withAnimation(.snappy(duration: 0.2)) { onEnd(Double(Sidebar.standardWidth)) }
             })
     }
 }

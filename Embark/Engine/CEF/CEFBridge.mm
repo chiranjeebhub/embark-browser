@@ -759,7 +759,16 @@ public:
 
     // The page's own icon, rather than asking a web service for it.
     void OnFaviconURLChange(CefRefPtr<CefBrowser> browser, const std::vector<CefString> &urls) override {
-        if (urls.empty()) { [owner_ handleFavicon:nil]; return; }
+        if (urls.empty()) { lastFaviconURL_.clear(); [owner_ handleFavicon:nil]; return; }
+        // Pages report the same icon again on every navigation within a site; fetching and
+        // re-encoding it each time cost main-thread time for nothing.
+        // Keyed by the page's host too, since icons are saved per site.
+        std::string url = urls.front().ToString(), host;
+        CefURLParts parts;
+        if (auto frame = browser->GetMainFrame(); frame && CefParseURL(frame->GetURL(), parts)) host = CefString(&parts.host).ToString();
+        std::string key = host + " " + url;
+        if (key == lastFaviconURL_) return;
+        lastFaviconURL_ = key;
         browser->GetHost()->DownloadImage(urls.front(), true, 64, false, new FaviconReceiver(owner_));
     }
 
@@ -894,6 +903,8 @@ public:
 
 private:
     __weak EMBCEFBrowser *owner_;
+    // The site and icon last fetched for this page (see OnFaviconURLChange).
+    std::string lastFaviconURL_;
     std::atomic<int> blocked_{0};
     std::mutex blockedLock_;
     std::unordered_set<std::string> blockedURLs_;

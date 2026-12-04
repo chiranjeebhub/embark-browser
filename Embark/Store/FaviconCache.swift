@@ -40,7 +40,7 @@ final class FaviconCache {
             // Read once per site, while the row first draws, so it never flashes its letter.
             // The files are a few KB. Nothing observed changes here, so no other row redraws.
             icon.isRead = true
-            if let png = try? Data(contentsOf: file(for: host)), let image = NSImage(data: png) {
+            if let png = try? Data(contentsOf: file(for: host)), let image = Self.decode(png) {
                 icon.png = png
                 icon.setImageWithoutNotifying(image)
             }
@@ -53,11 +53,30 @@ final class FaviconCache {
         guard let host = Self.key(for: url) else { return }
         let icon = icon(for: host)
         icon.isRead = true
-        guard icon.png != png, let image = NSImage(data: png) else { return }
+        guard icon.png != png, let image = Self.decode(png) else { return }
         icon.png = png
         icon.setImage(image)
         let file = file(for: host)
         Task.detached(priority: .utility) { try? png.write(to: file, options: .atomic) }
+    }
+
+    /// Decodes a PNG once, into the bitmap format the screen draws (premultiplied sRGB), so
+    /// rows don't decode and color-convert the icon again each time one is drawn, as they did
+    /// on every space switch.
+    nonisolated static func decode(_ png: Data) -> NSImage? {
+        guard let plain = NSImage(data: png) else { return nil }
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width > 0, image.height > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return plain }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let decoded = context.makeImage() else { return plain }
+        // The same size in points as the PNG's own resolution gives.
+        return NSImage(cgImage: decoded, size: plain.size)
     }
 
     private func icon(for host: String) -> Icon {
