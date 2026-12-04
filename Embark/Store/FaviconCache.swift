@@ -101,7 +101,10 @@ final class FaviconCache {
         if !icon.isRead {
             icon.isRead = true
             // Skip disk I/O if we already know this host has no saved favicon.
-            if let known = knownHostsOnDisk, !known.contains(host) { return nil }
+            if let known = knownHostsOnDisk, !known.contains(host) {
+                fetchFromSite(url, host: host)
+                return nil
+            }
             // Read once per site, while the row first draws, so it never flashes its letter.
             // The files are a few KB. Nothing observed changes here, so no other row redraws.
             if let png = try? Data(contentsOf: file(for: host)), let image = Self.decode(png) {
@@ -183,7 +186,18 @@ final class FaviconCache {
                 best = image
             }
         }
-        guard let best else { return nil }
+        guard var best else { return nil }
+        // Big touch icons (1024px) are scaled down: rows draw them at 14 to 28pt.
+        let maxSide = 128
+        if max(best.width, best.height) > maxSide,
+           let space = CGColorSpace(name: CGColorSpace.sRGB),
+           let context = CGContext(data: nil, width: maxSide, height: maxSide * best.height / max(best.width, 1),
+                                   bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            context.interpolationQuality = .high
+            context.draw(best, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+            if let scaled = context.makeImage() { best = scaled }
+        }
         let rep = NSBitmapImageRep(cgImage: best)
         return rep.representation(using: .png, properties: [:])
     }
