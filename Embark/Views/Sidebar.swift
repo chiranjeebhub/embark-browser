@@ -1157,11 +1157,18 @@ private struct FolderRow: View {
     @State private var hovering = false
     @State private var draftName = ""
     @State private var confirmsDelete = false
-    /// The panel listing the folder's tabs, opened from its icon.
+    /// The panel listing a closed folder's tabs, shown while the pointer rests on the row.
     @State private var showsPeek = false
+    /// The pointer is over the panel itself.
+    @State private var hoveringPeek = false
     @FocusState private var nameFocused: Bool
 
     private var isRenaming: Bool { store.renamingFolderID == folder.id }
+
+    private struct PeekHover: Equatable {
+        let row: Bool
+        let panel: Bool
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1169,12 +1176,6 @@ private struct FolderRow: View {
                 .foregroundStyle(.primary.opacity(0.9))
                 // Dimmed while a drag hovering it is about to spring it open.
                 .opacity(isSpringTarget ? 0.45 : 1)
-                // The icon opens the folder's panel; the rest of the row opens the folder.
-                .contentShape(.rect)
-                .onTapGesture { if tabCount > 0 { showsPeek = true } else { toggle() } }
-                .popover(isPresented: $showsPeek, arrowEdge: .trailing) {
-                    FolderPeekPanel(folder: folder, isPresented: $showsPeek)
-                }
             if isRenaming {
                 TextField("Folder name", text: $draftName)
                     // Never keep a drag's payload if one is dropped into the field.
@@ -1225,8 +1226,28 @@ private struct FolderRow: View {
             }
         }
         .contentShape(.rect)
-        .onTapGesture { if !isRenaming { toggle() } }
+        .onTapGesture {
+            showsPeek = false
+            if !isRenaming { toggle() }
+        }
         .onHover { hovering = $0 }
+        .popover(isPresented: $showsPeek, arrowEdge: .trailing) {
+            FolderPeekPanel(folder: folder, isPresented: $showsPeek)
+                .onHover { hoveringPeek = $0 }
+        }
+        // Resting on a closed folder opens its panel; leaving both the row and the panel
+        // closes it. Each change of where the pointer is restarts the wait.
+        .task(id: PeekHover(row: hovering, panel: hoveringPeek)) {
+            if hovering, !showsPeek {
+                guard !folder.isExpanded, tabCount > 0, !isRenaming, store.activeDrag == nil else { return }
+                try? await Task.sleep(for: .milliseconds(450))
+                if !Task.isCancelled, !folder.isExpanded, store.activeDrag == nil { showsPeek = true }
+            } else if showsPeek, !hovering, !hoveringPeek {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { showsPeek = false }
+            }
+        }
+        .onChange(of: showsPeek) { if !showsPeek { hoveringPeek = false } }
         .focusable(!isRenaming)
         .focusEffectDisabled()
         .onKeyPress(.leftArrow) { setExpanded(false); return .handled }
