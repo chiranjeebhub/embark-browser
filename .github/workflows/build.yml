@@ -93,7 +93,7 @@ jobs:
 
       - name: Check app bundle
         run: |
-          APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug-chromium/Embark.app' -maxdepth 6 | head -1)"
+          APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug-chromium/Kite.app' -maxdepth 6 | head -1)"
           echo "::notice title=Chromium bundle::$(ls "$APP/Contents/Frameworks" | tr '\n' ', ')"
 
       - name: Summarize build

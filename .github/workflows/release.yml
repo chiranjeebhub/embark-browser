@@ -85,7 +85,7 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD" \
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee build.log | tail -40
-          echo "APP=build/DerivedData/Build/Products/Release-chromium/Embark.app" >> "$GITHUB_ENV"
+          echo "APP=build/DerivedData/Build/Products/Release-chromium/Kite.app" >> "$GITHUB_ENV"
 
       - name: Sign
         env:
@@ -95,7 +95,7 @@ jobs:
 
       - name: Package
         run: |
-          ZIP="Embark-$VERSION.zip"
+          ZIP="Kite-$VERSION.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
