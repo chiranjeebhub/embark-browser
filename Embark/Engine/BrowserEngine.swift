@@ -9,6 +9,8 @@ protocol BrowserEngine: AnyObject {
     var supportsExtensions: Bool { get }
     /// The Chrome extensions installed in a profile.
     func extensions(for profile: Profile) -> [InstalledExtension]
+    /// Reads installed extensions off the main thread when supported.
+    func loadExtensions(for profile: Profile) async -> [InstalledExtension]
     /// Deletes a profile's logins, cookies, history and cache from disk. Its pages are closed.
     func removeData(for profile: Profile)
     /// Downloads from every page: `destination` picks where a new one is saved (nil cancels it)
@@ -33,6 +35,7 @@ protocol BrowserEngine: AnyObject {
 extension BrowserEngine {
     var supportsExtensions: Bool { false }
     func extensions(for profile: Profile) -> [InstalledExtension] { [] }
+    func loadExtensions(for profile: Profile) async -> [InstalledExtension] { extensions(for: profile) }
     func observeDownloads(destination: @escaping (String) -> URL?, update: @escaping (Download) -> Void) {}
     func cancelDownload(_ id: Download.ID) {}
     var supportsSiteSettings: Bool { false }

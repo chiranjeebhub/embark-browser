@@ -49,7 +49,7 @@ enum PageScripts {
     static func nextTexts(limit: Int = 60, maxCharacters: Int = 4000) -> String {
         """
         (() => {
-          const state = window.__embarkTranslation ??= { nodes: [], originals: [], queue: [], seen: new WeakSet(), dirty: true };
+          const state = window.__embarkTranslation ??= { nodes: [], originals: [], queue: [], queueHead: 0, seen: new WeakSet(), dirty: true };
           if (!state.observer) {
             state.observer = new MutationObserver(() => { state.dirty = true; });
             state.observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
@@ -86,13 +86,17 @@ enum PageScripts {
           }
           const items = [];
           let characters = 0;
-          while (state.queue.length && items.length < \(limit) && characters < \(maxCharacters)) {
-            const id = state.queue.shift();
+          while (state.queueHead < state.queue.length && items.length < \(limit) && characters < \(maxCharacters)) {
+            const id = state.queue[state.queueHead++];
             const text = state.originals[id].replace(/\\s+/g, ' ').trim();
             characters += text.length;
             items.push({ id, text });
           }
-          return { items, remaining: state.queue.length, total: state.nodes.length };
+          if (state.queueHead >= state.queue.length) {
+            state.queue.length = 0;
+            state.queueHead = 0;
+          }
+          return { items, remaining: state.queue.length - state.queueHead, total: state.nodes.length };
         })()
         """
     }

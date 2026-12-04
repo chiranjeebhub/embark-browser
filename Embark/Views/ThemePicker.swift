@@ -70,14 +70,22 @@ enum Grain {
     static let image: Image = {
         let size = 128
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        // Fast SplitMix64 PRNG avoids 32,768 kernel arc4random calls on the main thread at startup.
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
         for i in 0..<(size * size) {
-            let alpha = UInt8.random(in: 0...70)
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z &>> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z &>> 27)) &* 0x94D0_49BB_1331_11EB
+            z = z ^ (z &>> 31)
+            let alpha = UInt8(z % 71)
             // Premultiplied: a light or a dark speck at that opacity.
-            let value = Bool.random() ? alpha : 0
-            pixels[i * 4] = value
-            pixels[i * 4 + 1] = value
-            pixels[i * 4 + 2] = value
-            pixels[i * 4 + 3] = alpha
+            let value = (z & 0x100) != 0 ? alpha : 0
+            let base = i * 4
+            pixels[base] = value
+            pixels[base + 1] = value
+            pixels[base + 2] = value
+            pixels[base + 3] = alpha
         }
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
               let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -145,18 +153,9 @@ struct ThemePicker: View {
                     .fill(LinearGradient(colors: theme.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.22))
                     .background(.primary.opacity(0.04), in: .rect(cornerRadius: 14, style: .continuous))
                     .overlay {
-                        Canvas { context, canvas in
-                            let step: CGFloat = 7
-                            var dots = Path()
-                            for x in stride(from: step / 2, to: canvas.width, by: step) {
-                                for y in stride(from: step / 2, to: canvas.height, by: step) {
-                                    dots.addEllipse(in: CGRect(x: x - 0.6, y: y - 0.6, width: 1.2, height: 1.2))
-                                }
-                            }
-                            context.fill(dots, with: .color(.primary.opacity(0.16)))
-                        }
-                        .clipShape(.rect(cornerRadius: 14, style: .continuous))
-                        .allowsHitTesting(false)
+                        ThemePadDotGrid()
+                            .clipShape(.rect(cornerRadius: 14, style: .continuous))
+                            .allowsHitTesting(false)
                     }
 
                 if theme.colors.count > 1 {
@@ -296,6 +295,24 @@ struct ThemePicker: View {
         theme.colors = preset.theme.colors
         theme.intensity = preset.theme.intensity
         active = 0
+    }
+}
+
+/// Static dot grid rasterized once on the GPU so dragging colors on the pad doesn't redraw
+/// ~1,500 ellipses on every frame.
+private struct ThemePadDotGrid: View, Equatable {
+    var body: some View {
+        Canvas { context, canvas in
+            let step: CGFloat = 7
+            var dots = Path()
+            for x in stride(from: step / 2, to: canvas.width, by: step) {
+                for y in stride(from: step / 2, to: canvas.height, by: step) {
+                    dots.addEllipse(in: CGRect(x: x - 0.6, y: y - 0.6, width: 1.2, height: 1.2))
+                }
+            }
+            context.fill(dots, with: .color(.primary.opacity(0.16)))
+        }
+        .drawingGroup()
     }
 }
 

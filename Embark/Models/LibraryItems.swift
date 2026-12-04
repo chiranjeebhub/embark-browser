@@ -73,30 +73,75 @@ enum LibraryFiles {
 
 /// The Library's date headings: Today, Yesterday, Earlier This Week, then by month.
 enum LibraryGroups {
+    private static let formatterLock = NSLock()
+    nonisolated(unsafe) private static var formatters: [String: DateFormatter] = [:]
+
     static func title(for date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
+        return title(for: date, now: now, yesterday: yesterday, calendar: calendar)
+    }
+
+    private static func title(for date: Date, now: Date, yesterday: Date?, calendar: Calendar) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return "Today" }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
-            return "Yesterday"
-        }
+        if let yesterday, calendar.isDate(date, inSameDayAs: yesterday) { return "Yesterday" }
         if date < now, calendar.isDate(date, equalTo: now, toGranularity: .weekOfYear) { return "Earlier This Week" }
+        let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+        formatterLock.lock()
+        let formatter = monthFormatterLocked(sameYear: sameYear, calendar: calendar)
+        let result = formatter.string(from: date)
+        formatterLock.unlock()
+        return result
+    }
+
+    private static func monthFormatterLocked(sameYear: Bool, calendar: Calendar) -> DateFormatter {
+        let format = sameYear ? "MMMM" : "MMMM yyyy"
+        let key = "\(calendar.identifier)|\(calendar.timeZone.identifier)|\(format)"
+        if let existing = formatters[key] { return existing }
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = calendar.isDate(date, equalTo: now, toGranularity: .year) ? "MMMM" : "MMMM yyyy"
-        return formatter.string(from: date)
+        formatter.dateFormat = format
+        formatters[key] = formatter
+        return formatter
     }
 
     /// Items under their headings, keeping the order they came in (newest first).
     static func grouped<Item>(_ items: [Item], now: Date = .now, calendar: Calendar = .current,
                               date: (Item) -> Date) -> [(title: String, items: [Item])] {
+        guard !items.isEmpty else { return [] }
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
+        let todayBounds = calendar.dateInterval(of: .day, for: now)
+        let yesterdayBounds = yesterday.flatMap { calendar.dateInterval(of: .day, for: $0) }
+        let weekBounds = calendar.dateInterval(of: .weekOfYear, for: now)
         var groups: [(title: String, items: [Item])] = []
+        // Cache the last resolved month bucket so consecutive files in the same month skip DateFormatter.
+        var cachedBucketStart = Date.distantFuture
+        var cachedBucketEnd = Date.distantPast
+        var cachedBucketTitle = ""
         for item in items {
-            let title = title(for: date(item), now: now, calendar: calendar)
-            if groups.last?.title == title {
+            let d = date(item)
+            let heading: String
+            if let todayBounds, d >= todayBounds.start && d < todayBounds.end {
+                heading = "Today"
+            } else if let yesterdayBounds, d >= yesterdayBounds.start && d < yesterdayBounds.end {
+                heading = "Yesterday"
+            } else if let weekBounds, d < now && d >= weekBounds.start && d < weekBounds.end {
+                heading = "Earlier This Week"
+            } else if d >= cachedBucketStart && d < cachedBucketEnd {
+                heading = cachedBucketTitle
+            } else {
+                heading = title(for: d, now: now, yesterday: yesterday, calendar: calendar)
+                if heading != "Earlier This Week", let month = calendar.dateInterval(of: .month, for: d) {
+                    cachedBucketStart = month.start
+                    cachedBucketEnd = month.end
+                    cachedBucketTitle = heading
+                }
+            }
+            if groups.last?.title == heading {
                 groups[groups.count - 1].items.append(item)
             } else {
-                groups.append((title, [item]))
+                groups.append((heading, [item]))
             }
         }
         return groups
@@ -132,15 +177,32 @@ enum SpaceOutline {
     }
 
     /// The folders, each followed by its subfolders and tabs when expanded.
+    /// Single-pass O(F + T) grouping so spaces with hundreds of folders stay fast.
     static func pinned(in space: Space) -> [Item] {
+        let allFolders = space.allFolders
+        guard !allFolders.isEmpty else { return [] }
+        var foldersByParent: [Folder.ID?: [Folder]] = [:]
+        foldersByParent.reserveCapacity(allFolders.count)
+        for folder in allFolders {
+            foldersByParent[folder.parentID, default: []].append(folder)
+        }
+        var tabsByFolder: [Folder.ID: [BrowserTab]] = [:]
+        for tab in space.tabs {
+            if let folderID = tab.folderID { tabsByFolder[folderID, default: []].append(tab) }
+        }
         var items: [Item] = []
+        items.reserveCapacity(allFolders.count + space.tabs.count)
         func append(_ folder: Folder, depth: Int) {
             items.append(Item(id: folder.id, title: folder.name, depth: depth, kind: .folder(isOpen: folder.isExpanded)))
             guard folder.isExpanded, depth < Folder.maxDepth else { return }
-            for sub in space.allFolders where sub.parentID == folder.id { append(sub, depth: depth + 1) }
-            for tab in space.tabs where tab.folderID == folder.id { items.append(item(tab, depth: depth + 1)) }
+            if let subs = foldersByParent[folder.id] {
+                for sub in subs { append(sub, depth: depth + 1) }
+            }
+            if let folderTabs = tabsByFolder[folder.id] {
+                for tab in folderTabs { items.append(item(tab, depth: depth + 1)) }
+            }
         }
-        for folder in space.allFolders where folder.parentID == nil { append(folder, depth: 0) }
+        for folder in foldersByParent[nil] ?? [] { append(folder, depth: 0) }
         return items
     }
 

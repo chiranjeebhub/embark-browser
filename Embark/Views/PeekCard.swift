@@ -9,7 +9,7 @@ struct PeekCard: View {
     @Environment(PagePool.self) private var pool
 
     var body: some View {
-        let _ = pool.revision
+        let _ = pool.indicator(for: tab.id).navigationRevision
         let live = pool.currentPage(of: tab.id)
         ZStack {
             Color.black.opacity(0.25)

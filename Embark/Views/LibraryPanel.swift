@@ -112,7 +112,7 @@ struct LibraryRail: View {
             .padding(.bottom, 6)
         }
         // Room for the traffic lights above the sections.
-        .padding(.top, sidebarSide == .left ? 36 : 8)
+        .padding(.top, sidebarSide == .left ? 44 : 8)
         .padding(.horizontal, 4)
         .frame(width: LibraryPanel.railWidth)
     }
@@ -542,24 +542,39 @@ private struct LibraryFileRow: View {
     }
 }
 
-/// A small picture of the file, made off the main thread; the file's icon until it's ready
-/// (and for kinds that have no picture).
+/// A small picture of the file, made off the main thread and cached in memory; the file's
+/// icon until it's ready (and for kinds that have no picture).
 private struct FileThumbnail: View {
     let url: URL
     @State private var image: NSImage?
 
+    @MainActor
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 250
+        return cache
+    }()
+
     var body: some View {
+        let shown = image ?? Self.cache.object(forKey: url as NSURL)
         Group {
-            if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            if let shown {
+                Image(nsImage: shown).resizable().aspectRatio(contentMode: .fill)
             } else {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().aspectRatio(contentMode: .fit)
             }
         }
         .task(id: url) {
+            if let cached = Self.cache.object(forKey: url as NSURL) {
+                image = cached
+                return
+            }
             let url = url
             let made = await Task.detached(priority: .utility) { Thumbnail.make(for: url, maxPixels: 132) }.value
-            image = made?.image
+            if let made {
+                Self.cache.setObject(made.image, forKey: url as NSURL)
+                image = made.image
+            }
         }
     }
 
@@ -600,7 +615,7 @@ private struct LibraryMediaList: View {
             VStack(spacing: 10) {
                 Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Color.accentColor)
                 Text("Your Media in the Library").font(.system(size: 14, weight: .semibold))
-                Text("Grab screenshots, images and videos from your Desktop and Downloads without leaving Embark.")
+                Text("Grab screenshots, images and videos from your Desktop and Downloads without leaving Kite.")
                     .font(.system(size: 12)).multilineTextAlignment(.center).foregroundStyle(.primary.opacity(0.75))
                 Button { showsMedia = true } label: {
                     Text("Show Media").font(.system(size: 13, weight: .semibold))

@@ -7,7 +7,7 @@ APP="$TARGET_BUILD_DIR/$WRAPPER_NAME"
 FRAMEWORKS="$APP/Contents/Frameworks"
 CEF_FRAMEWORK="$SRCROOT/Vendor/cef/$CONFIGURATION/Chromium Embedded Framework.framework"
 [ -d "$CEF_FRAMEWORK" ] || CEF_FRAMEWORK="$SRCROOT/Vendor/cef/Release/Chromium Embedded Framework.framework"
-HELPER="$BUILD_DIR/$CONFIGURATION/Embark Helper.app"
+HELPER="$BUILD_DIR/$CONFIGURATION/Kite Helper.app"
 
 mkdir -p "$FRAMEWORKS"
 FW="$FRAMEWORKS/Chromium Embedded Framework.framework"
@@ -31,13 +31,13 @@ fi
 
 # Chromium launches differently named helpers for each process type.
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
-  name="Embark Helper$suffix"
+  name="Kite Helper$suffix"
   id_suffix=$(echo "$suffix" | tr -d ' ()' | tr '[:upper:]' '[:lower:]')
   dest="$FRAMEWORKS/$name.app"
   rm -rf "$dest"
   cp -R "$HELPER" "$dest"
-  if [ "$name" != "Embark Helper" ]; then
-    mv "$dest/Contents/MacOS/Embark Helper" "$dest/Contents/MacOS/$name"
+  if [ "$name" != "Kite Helper" ]; then
+    mv "$dest/Contents/MacOS/Kite Helper" "$dest/Contents/MacOS/$name"
   fi
   plutil -replace CFBundleExecutable -string "$name" "$dest/Contents/Info.plist"
   plutil -replace CFBundleName -string "$name" "$dest/Contents/Info.plist"

@@ -98,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         EMBCEFRuntime.setBlocksThirdPartyCookies(UserDefaults.standard.bool(forKey: PreferenceKey.blocksThirdPartyCookies))
         ContentBlocker.shared.start()
         #endif
+        // Pre-decode the active space's favicons off the main thread while the first window comes up.
+        let library = BrowserLibrary.shared
+        if let space = library.spaces.first(where: { $0.id == library.lastSelectedSpaceID }) ?? library.spaces.first {
+            FaviconCache.shared.preload(urls: space.favorites.map(\.url) + space.tabs.prefix(30).map(\.url))
+        }
         AppUpdater.shared.start()
     }
 
@@ -221,7 +226,7 @@ struct BrowserWindowRoot: View {
             .onAppear(perform: activate)
             .onChange(of: activeState) { if activeState == .key { activate() } }
             // Named after its space in the Window menu and Mission Control.
-            .navigationTitle(store.isPrivate ? "Private Window" : store.selectedSpace?.name ?? "Embark")
+            .navigationTitle(store.isPrivate ? "Private Window" : store.selectedSpace?.name ?? "Kite")
             .onDisappear {
                 // A private window's pages and in-memory data go with it.
                 guard store.isPrivate else { return }
@@ -254,14 +259,13 @@ struct BrowserCommands: Commands {
     /// The shortcuts changed in Settings ▸ Shortcuts; the menus follow them as they change.
     @AppStorage(PreferenceKey.shortcuts) private var shortcutData = Data()
 
-    private func key(_ command: ShortcutCommand) -> KeyboardShortcut? {
-        ShortcutMap(data: shortcutData).shortcut(for: command)?.keyboardShortcut
-    }
-
     /// The browser window in front.
     private var store: BrowserStore { focusedStore ?? pool.store ?? fallbackStore }
 
     var body: some Commands {
+        // Decoded once per menu update (and cached across identical bytes) instead of 35+ times.
+        let shortcuts = ShortcutMap.cached(for: shortcutData)
+        let key: (ShortcutCommand) -> KeyboardShortcut? = { shortcuts.shortcut(for: $0)?.keyboardShortcut }
         CommandGroup(replacing: .newItem) {
             Button("New Window") { openWindow(id: "browser") }
                 .keyboardShortcut(key(.newWindow))
@@ -392,7 +396,7 @@ struct BrowserCommands: Commands {
             }
         }
         CommandGroup(replacing: .help) {
-            Button("Welcome to Embark…") { withAnimation(.snappy(duration: 0.25)) { store.showsWelcome = true } }
+            Button("Welcome to Kite…") { withAnimation(.snappy(duration: 0.25)) { store.showsWelcome = true } }
         }
         CommandGroup(after: .sidebar) {
             // ⌘S also toggles it; see BrowserWindow.

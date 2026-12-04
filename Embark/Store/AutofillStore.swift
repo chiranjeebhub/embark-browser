@@ -17,6 +17,8 @@ final class AutofillStore {
     private(set) var addresses: [AutofillAddress] = []
     private(set) var cards: [AutofillCard] = []
     @ObservationIgnored private var loaded = false
+    @ObservationIgnored private var addressesByProfile: [Profile.ID: [AutofillAddress]] = [:]
+    @ObservationIgnored private var cardsByProfile: [Profile.ID: [AutofillCard]] = [:]
 
     private static let service = "Embark Autofill"
     private static let addressPrefix = "address:"
@@ -49,6 +51,8 @@ final class AutofillStore {
               let items = result as? [[String: Any]] else {
             addresses = []
             cards = []
+            addressesByProfile = [:]
+            cardsByProfile = [:]
             return
         }
         var addresses: [AutofillAddress] = []
@@ -63,18 +67,26 @@ final class AutofillStore {
                 cards.append(card)
             }
         }
-        self.addresses = addresses.sorted { $0.summary.localizedCaseInsensitiveCompare($1.summary) == .orderedAscending }
-        self.cards = cards.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        let sortedAddresses = addresses.sorted { $0.summary.localizedCaseInsensitiveCompare($1.summary) == .orderedAscending }
+        let sortedCards = cards.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        var addrIndex: [Profile.ID: [AutofillAddress]] = [:]
+        for address in sortedAddresses { addrIndex[address.profileID, default: []].append(address) }
+        var cardIndex: [Profile.ID: [AutofillCard]] = [:]
+        for card in sortedCards { cardIndex[card.profileID, default: []].append(card) }
+        self.addresses = sortedAddresses
+        self.cards = sortedCards
+        self.addressesByProfile = addrIndex
+        self.cardsByProfile = cardIndex
     }
 
     func addresses(for profileID: Profile.ID) -> [AutofillAddress] {
         loadIfNeeded()
-        return addresses.filter { $0.profileID == profileID }
+        return addressesByProfile[profileID] ?? []
     }
 
     func cards(for profileID: Profile.ID) -> [AutofillCard] {
         loadIfNeeded()
-        return cards.filter { $0.profileID == profileID }
+        return cardsByProfile[profileID] ?? []
     }
 
     // MARK: Keychain

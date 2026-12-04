@@ -88,7 +88,7 @@ enum MediaScript {
           const handlers = {};
           const extra = new Set();
           const events = ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange', 'loadedmetadata'];
-          let muted = false, last = null, sent = '', timer = 0;
+          let muted = false, last = null, sent = '', timer = 0, metaPoll = 0;
           const session = navigator.mediaSession;
           const isMedia = (e) => e instanceof HTMLMediaElement;
           const audible = (e) => (!e.muted || e.__embarkMuted) && e.volume > 0;
@@ -99,11 +99,16 @@ enum MediaScript {
           };
           const alive = (e) => e && !e.ended && e.currentSrc && (e.isConnected || extra.has(e));
           const muteElement = (e) => { if (!e.muted) { e.muted = true; e.__embarkMuted = true; } };
+          const syncMetaPoll = () => {
+            if (last && !metaPoll) { metaPoll = setInterval(() => { if (last) report(); else syncMetaPoll(); }, 2000); }
+            else if (!last && metaPoll) { clearInterval(metaPoll); metaPoll = 0; }
+          };
           const report = () => {
             timer = 0;
             const playing = all().filter((e) => !e.paused && !e.ended && audible(e));
             const e = playing.includes(last) ? last : (playing[0] || (alive(last) ? last : null));
             last = e;
+            syncMetaPoll();
             let m = { active: false };
             if (e) {
               const meta = session && session.metadata;
@@ -204,21 +209,36 @@ enum MediaScript {
           // so the mini player can mute a call from another tab. Meet's buttons are pressed
           // (its UI stays right); elsewhere the tracks themselves are turned off.
           const tracks = new Set();
+          const isMeet = location.hostname === 'meet.google.com';
+          let callPoll = 0;
+          const ensureCallPoll = () => {
+            if (callPoll) return;
+            callPoll = setInterval(() => {
+              if (tracks.size || callSent.includes('true') || isMeet) reportCall();
+              else { clearInterval(callPoll); callPoll = 0; }
+            }, 1000);
+          };
           const md = navigator.mediaDevices;
           if (md && md.getUserMedia) {
             const gum = md.getUserMedia.bind(md);
             md.getUserMedia = (c) => gum(c).then((stream) => {
-              stream.getTracks().forEach((t) => { tracks.add(t); t.addEventListener('ended', () => reportCall()); });
+              stream.getTracks().forEach((t) => { tracks.add(t); t.addEventListener('ended', () => { tracks.delete(t); reportCall(); }); });
+              ensureCallPoll();
               setTimeout(reportCall, 300);
               return stream;
             });
           }
-          const meetButton = (kind) => [...document.querySelectorAll('[data-is-muted]')]
-            .find((b) => new RegExp(kind, 'i').test(b.getAttribute('aria-label') || ''));
+          const micRe = /microphone/i, camRe = /camera/i;
+          const meetButton = (re) => {
+            for (const b of document.querySelectorAll('[data-is-muted]')) {
+              if (re.test(b.getAttribute('aria-label') || '')) return b;
+            }
+            return null;
+          };
           const live = (kind) => [...tracks].filter((t) => t.kind === kind && t.readyState === 'live');
           let callSent = '';
           const reportCall = () => {
-            const mic = meetButton('microphone'), cam = meetButton('camera');
+            const mic = isMeet ? meetButton(micRe) : null, cam = isMeet ? meetButton(camRe) : null;
             const audio = live('audio'), video = live('video');
             let m = { call: false };
             if (mic || audio.length) {
@@ -233,7 +253,7 @@ enum MediaScript {
             if (json !== callSent) { callSent = json; send(json); }
           };
           const toggleCapture = (kind) => {
-            const button = meetButton(kind === 'audio' ? 'microphone' : 'camera');
+            const button = isMeet ? meetButton(kind === 'audio' ? micRe : camRe) : null;
             if (button) { button.click(); }
             else {
               const list = live(kind);
@@ -248,9 +268,8 @@ enum MediaScript {
             else if (cmd === 'cam') toggleCapture('video');
             else callCommand(cmd);
           };
-          setInterval(() => { if (tracks.size || callSent.includes('true') || location.hostname === "meet.google.com") reportCall(); }, 1000);
-          // Media Session titles change between tracks without an event.
-          setInterval(() => { if (last) report(); }, 2000);
+          // Only poll calls on Google Meet or once getUserMedia has been used; idle tabs run zero timers.
+          if (isMeet) ensureCallPoll();
           report();
         })();
         """

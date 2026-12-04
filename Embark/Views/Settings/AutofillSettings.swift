@@ -32,7 +32,7 @@ struct AutofillSettings: View {
             SettingsSection("Addresses") {
                 let addresses = selectedProfileID.map { autofill.addresses(for: $0) } ?? []
                 if addresses.isEmpty {
-                    emptyRow("No saved addresses. Embark offers to save one after you fill in a form.")
+                    emptyRow("No saved addresses. Kite offers to save one after you fill in a form.")
                 }
                 ForEach(addresses) { address in addressRow(address) }
                 HStack {
@@ -48,7 +48,7 @@ struct AutofillSettings: View {
             SettingsSection("Payment cards") {
                 let cards = selectedProfileID.map { autofill.cards(for: $0) } ?? []
                 if cards.isEmpty {
-                    emptyRow("No saved cards. Embark offers to save one after you pay on a secure site.")
+                    emptyRow("No saved cards. Kite offers to save one after you pay on a secure site.")
                 }
                 ForEach(cards) { card in cardRow(card) }
                 HStack {
@@ -66,10 +66,10 @@ struct AutofillSettings: View {
 
             SettingsSection("Saving") {
                 SettingToggle("Offer to save addresses",
-                              detail: "After you send a form with an address, Embark asks whether to keep it.",
+                              detail: "After you send a form with an address, Kite asks whether to keep it.",
                               isOn: $offersToSaveAddresses)
                 SettingToggle("Offer to save cards",
-                              detail: "After you pay on a secure site, Embark asks whether to keep the card. The security code is never saved.",
+                              detail: "After you pay on a secure site, Kite asks whether to keep the card. The security code is never saved.",
                               isOn: $offersToSaveCards)
             }
         }

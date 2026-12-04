@@ -9,9 +9,12 @@ struct HistoryView: View {
     @State private var profileID: Profile.ID?
     @State private var selection: Set<HistoryEntry.ID> = []
     @State private var confirmsClear = false
+    /// Computed only when query, profile, or history changes — not on every row selection click.
+    @State private var entries: [HistoryEntry] = []
+    @State private var dayGroups: [(day: Date, entries: [HistoryEntry])] = []
 
     var body: some View {
-        let entries = pool.history.search(query, profileID: currentProfileID, limit: query.isEmpty ? 2_000 : 500)
+        let activeProfile = currentProfileID
         Group {
             if entries.isEmpty {
                 ContentUnavailableView(query.isEmpty ? "No History" : "No Results",
@@ -20,7 +23,7 @@ struct HistoryView: View {
             } else {
                 List(selection: $selection) {
                     if query.isEmpty {
-                        ForEach(History.byDay(entries), id: \.day) { group in
+                        ForEach(dayGroups, id: \.day) { group in
                             Section(Self.dayTitle(group.day)) {
                                 ForEach(group.entries) { row($0) }
                             }
@@ -41,6 +44,10 @@ struct HistoryView: View {
             }
         }
         .searchable(text: $query, placement: .toolbar, prompt: "Search History")
+        .onAppear { refreshEntries() }
+        .onChange(of: query) { refreshEntries() }
+        .onChange(of: activeProfile) { refreshEntries() }
+        .onChange(of: pool.history.revision) { refreshEntries() }
         .toolbar {
             ToolbarItem {
                 Picker("Profile", selection: Binding(get: { currentProfileID }, set: { profileID = $0 })) {
@@ -107,6 +114,12 @@ struct HistoryView: View {
     private func copy(_ ids: Set<HistoryEntry.ID>) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(entries(ids).map(\.url.absoluteString).joined(separator: "\n"), forType: .string)
+    }
+
+    private func refreshEntries() {
+        let found = pool.history.search(query, profileID: currentProfileID, limit: query.isEmpty ? 2_000 : 500)
+        entries = found
+        dayGroups = query.isEmpty ? History.byDay(found) : []
     }
 
     private func clear(since date: Date?) {

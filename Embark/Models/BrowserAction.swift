@@ -91,28 +91,48 @@ enum BrowserAction: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Precomputed lowercase words for each action, so keystrokes in ⌘T never split or lowercase them again.
+    private struct SearchEntry {
+        let action: BrowserAction
+        let titleLower: String
+        let titleWords: [String]
+        let keywordWords: [String]
+    }
+
+    private static let searchIndex: [SearchEntry] = allCases.map { action in
+        let titleLower = action.title.lowercased()
+        return SearchEntry(
+            action: action,
+            titleLower: titleLower,
+            titleWords: titleLower.split(separator: " ").map(String.init),
+            keywordWords: action.keywords.flatMap { $0.split(separator: " ").map(String.init) }
+        )
+    }
+
     /// Actions whose name or keywords start with each typed word, best first. Needs at least
     /// two letters so typing a site name doesn't fill the list with actions.
     static func matching(_ query: String) -> [BrowserAction] {
-        let words = query.lowercased().split(separator: " ").map(String.init)
-        guard query.trimmingCharacters(in: .whitespaces).count >= 2, !words.isEmpty else { return [] }
-        func score(_ action: BrowserAction) -> Int? {
-            let titleWords = action.title.lowercased().split(separator: " ").map(String.init)
-            let keywordWords = action.keywords.flatMap { $0.split(separator: " ").map(String.init) }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= 2 else { return [] }
+        let queryLower = query.lowercased()
+        let words = queryLower.split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+
+        var scored: [(action: BrowserAction, score: Int, order: Int)] = []
+        for (order, entry) in searchIndex.enumerated() {
             var total = 0
+            var matchedAll = true
             for word in words {
-                if titleWords.contains(where: { $0.hasPrefix(word) }) { total += 2 }
-                else if keywordWords.contains(where: { $0.hasPrefix(word) }) { total += 1 }
-                else { return nil }
+                if entry.titleWords.contains(where: { $0.hasPrefix(word) }) { total += 2 }
+                else if entry.keywordWords.contains(where: { $0.hasPrefix(word) }) { total += 1 }
+                else { matchedAll = false; break }
             }
-            if action.title.lowercased().hasPrefix(query.lowercased()) { total += 3 }
-            return total
+            guard matchedAll else { continue }
+            if entry.titleLower.hasPrefix(queryLower) { total += 3 }
+            scored.append((entry.action, total, order))
         }
-        return allCases.compactMap { action in score(action).map { (action, $0) } }
-            // Ties keep the declared order, so the list doesn't shuffle as you type.
-            .enumerated()
-            .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
-            .map(\.element)
-            .map(\.0)
+        // Ties keep the declared order, so the list doesn't shuffle as you type.
+        scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
+        return scored.map(\.action)
     }
 }

@@ -18,7 +18,7 @@ struct LittleWindow: View {
     @State private var isMoving = false
 
     var body: some View {
-        let _ = pool.revision
+        let _ = pool.indicator(for: item.tab.id).navigationRevision
         let live = pool.currentPage(of: item.tab.id)
         let space = store.spaces.first { $0.id == item.spaceID } ?? store.selectedSpace
         let theme = space?.resolvedTheme ?? SpaceTheme(tint: .graphite)

@@ -33,7 +33,7 @@ enum BookmarkImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreadable: "Those bookmarks couldn’t be read."
-        case .needsFullDiskAccess: "Embark needs Full Disk Access to read Safari’s bookmarks."
+        case .needsFullDiskAccess: "Kite needs Full Disk Access to read Safari’s bookmarks."
         }
     }
 }
@@ -185,20 +185,25 @@ extension Space {
     mutating func importBookmarks(_ root: ImportedFolder) -> Int {
         guard root.bookmarkCount > 0 else { return 0 }
         let start = tabs.count
-        add(root, in: nil, depth: 1)
-        return tabs.count - start
-    }
-
-    private mutating func add(_ imported: ImportedFolder, in parent: Folder.ID?, depth: Int) {
-        let id: Folder.ID
-        if depth > Folder.maxDepth, let parent {
-            id = parent
-        } else {
-            let folder = Folder(name: imported.name.isEmpty ? Folder.defaultName : imported.name, parentID: parent, isExpanded: false)
-            folders = allFolders + [folder]
-            id = folder.id
+        var nextFolders = allFolders
+        nextFolders.reserveCapacity(nextFolders.count + root.folderCount + 1)
+        tabs.reserveCapacity(tabs.count + root.bookmarkCount)
+        func add(_ imported: ImportedFolder, in parent: Folder.ID?, depth: Int) {
+            let id: Folder.ID
+            if depth > Folder.maxDepth, let parent {
+                id = parent
+            } else {
+                let folder = Folder(name: imported.name.isEmpty ? Folder.defaultName : imported.name, parentID: parent, isExpanded: false)
+                nextFolders.append(folder)
+                id = folder.id
+            }
+            for b in imported.bookmarks {
+                tabs.append(BrowserTab(title: b.title, url: b.url, folderID: id, isUnloaded: true))
+            }
+            for child in imported.folders { add(child, in: id, depth: depth + 1) }
         }
-        tabs += imported.bookmarks.map { BrowserTab(title: $0.title, url: $0.url, folderID: id, isUnloaded: true) }
-        for child in imported.folders { add(child, in: id, depth: depth + 1) }
+        add(root, in: nil, depth: 1)
+        folders = nextFolders
+        return tabs.count - start
     }
 }

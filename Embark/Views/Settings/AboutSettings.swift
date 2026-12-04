@@ -8,7 +8,7 @@ struct AboutSettings: View {
                 .resizable()
                 .frame(width: 128, height: 128)
                 .shadow(color: Color(red: 0.35, green: 0.4, blue: 0.95).opacity(0.35), radius: 24, y: 12)
-            Text("Embark")
+            Text("Kite")
                 .font(.system(size: 28, weight: .bold))
                 .tracking(-0.4)
                 .padding(.top, 14)

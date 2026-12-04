@@ -12,7 +12,7 @@ struct GeneralSettings: View {
         SettingsPage(pane: .general) {
             SettingsSection("Browser") {
                 SettingRow("Default browser",
-                           detail: isDefault ? "Links you click in other apps open here." : "Embark isn’t your default browser yet. Links you click in other apps open in another browser.") {
+                           detail: isDefault ? "Links you click in other apps open here." : "Kite isn’t your default browser yet. Links you click in other apps open in another browser.") {
                     Image(systemName: "globe")
                         .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.white)

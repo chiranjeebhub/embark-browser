@@ -222,7 +222,27 @@ final class BrowserStore {
     func clearToday() -> [BrowserTab.ID] {
         guard let space = selectedSpace else { return [] }
         let ids = space.todayTabIDs
-        for id in ids { closeTab(id) }
+        guard !ids.isEmpty else { return [] }
+        let idSet = Set(ids)
+        mutateSelectedSpace { space in
+            var closed: [BrowserTab] = []
+            closed.reserveCapacity(ids.count)
+            space.tabs.removeAll { tab in
+                if idSet.contains(tab.id) { closed.append(tab); return true }
+                return false
+            }
+            space.recentlyClosed = Array(((space.recentlyClosed ?? []) + closed).suffix(Self.recentlyClosedLimit))
+            space.splits = space.splits?.compactMap { split in
+                var split = split
+                split.tabIDs.removeAll { idSet.contains($0) }
+                guard split.tabIDs.count >= 2 else { return nil }
+                split.evenOut()
+                return split
+            }
+            if let selected = space.selectedTabID, idSet.contains(selected) {
+                space.selectedTabID = space.tabs.first { $0.isUnloaded != true }?.id
+            }
+        }
         return ids
     }
 
@@ -268,10 +288,27 @@ final class BrowserStore {
     /// changes are written: each write redraws the sidebar and saves the library.
     func updateTab(_ id: BrowserTab.ID, title: String?, url: URL?) {
         let title = title?.isEmpty == true ? nil : title
+        guard title != nil || url != nil else { return }
         for s in spaces.indices {
-            guard let tab = spaces[s].pageTab(id),
-                  (title.map { $0 != tab.title } ?? false) || (url.map { $0 != tab.url } ?? false) else { continue }
-            spaces[s].updatePage(id, title: title, url: url)
+            if let i = spaces[s].tabs.firstIndex(where: { $0.id == id }) {
+                let tab = spaces[s].tabs[i]
+                let titleChanged = title.map { $0 != tab.title } ?? false
+                let urlChanged = url.map { $0 != tab.url } ?? false
+                if titleChanged || urlChanged {
+                    if let title, titleChanged { spaces[s].tabs[i].title = title }
+                    if let url, urlChanged { spaces[s].tabs[i].url = url }
+                }
+                return
+            }
+            if let i = spaces[s].favorites.firstIndex(where: { $0.tab?.id == id }), let tab = spaces[s].favorites[i].tab {
+                let titleChanged = title.map { $0 != tab.title } ?? false
+                let urlChanged = url.map { $0 != tab.url } ?? false
+                if titleChanged || urlChanged {
+                    if let title, titleChanged { spaces[s].favorites[i].tab?.title = title }
+                    if let url, urlChanged { spaces[s].favorites[i].tab?.url = url }
+                }
+                return
+            }
         }
     }
 

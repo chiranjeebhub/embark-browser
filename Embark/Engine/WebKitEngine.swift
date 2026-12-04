@@ -70,17 +70,16 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
         // Notices sign-ins, for saved passwords. Private windows save none.
         let relay = LoginMessageRelay()
         if store.isPersistent {
-            config.userContentController.addUserScript(WKUserScript(source: Self.loginScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            config.userContentController.addUserScript(Self.loginUserScript)
             config.userContentController.add(relay, name: "embarkLogin")
         }
         // Reports what the page plays, for the tab's speaker and the mini player.
-        config.userContentController.addUserScript(WKUserScript(source: Self.mediaScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        config.userContentController.addUserScript(Self.mediaUserScript)
         config.userContentController.add(relay, name: "embarkMedia")
         // Passkeys through macOS's passkey sheet, in every frame before the page's own scripts.
         let passkeyRelay = PasskeyMessageRelay()
-        if let script = PasskeyBroker.webKitScript {
-            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart,
-                                                                    forMainFrameOnly: false, in: .page))
+        if let userScript = Self.passkeyUserScript {
+            config.userContentController.addUserScript(userScript)
             config.userContentController.addScriptMessageHandler(passkeyRelay, contentWorld: .page, name: PasskeyBroker.webKitHandlerName)
         }
         webView = WKWebView(frame: .zero, configuration: config)
@@ -127,6 +126,12 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
 
     /// Sign-ins for saved passwords, and address and card forms for autofill.
     private static let loginScript = LoginScript.source(for: .webKit) + "\n" + AutofillScript.source(for: .webKit)
+    private static let loginUserScript = WKUserScript(source: loginScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+    private static let mediaScript = MediaScript.source(for: .webKit)
+    private static let mediaUserScript = WKUserScript(source: mediaScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+    private static let passkeyUserScript: WKUserScript? = PasskeyBroker.webKitScript.map {
+        WKUserScript(source: $0, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    }
 
     fileprivate func receivedLoginMessage(_ message: String) {
         delegate?.page(self, didPostLoginMessage: message)
@@ -136,7 +141,6 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
         webView.evaluateJavaScript(LoginScript.fillCall(username: username, password: password))
     }
 
-    private static let mediaScript = MediaScript.source(for: .webKit)
     /// WebKit has no public switch to mute a page, so the media script mutes its elements,
     /// again on every page the tab loads.
     private var isAudioMuted = false

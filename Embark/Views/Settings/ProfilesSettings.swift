@@ -228,9 +228,9 @@ private struct ClearDataSheet: View {
             }
 
             if !later.isEmpty {
-                Label(later == .cache ? "Cached files are in use by open pages, so they’re removed the next time Embark starts."
-                      : later == .storage ? "Site storage is in use by open pages, so it’s removed the next time Embark starts."
-                      : "Cached files and site storage are in use by open pages, so they’re removed the next time Embark starts.",
+                Label(later == .cache ? "Cached files are in use by open pages, so they’re removed the next time Kite starts."
+                      : later == .storage ? "Site storage is in use by open pages, so it’s removed the next time Kite starts."
+                      : "Cached files and site storage are in use by open pages, so they’re removed the next time Kite starts.",
                       systemImage: "clock")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)

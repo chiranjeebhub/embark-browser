@@ -6,7 +6,8 @@ struct Sidebar: View {
     @State private var swipe = SpaceSwipeTracker()
     @State private var width: CGFloat = Sidebar.standardWidth
     /// The pointer is over the sidebar: Clear shows on the divider, as in Arc.
-    @State private var isHovered = false
+    /// Held in a tiny observable object so pointer entry/exit redraws only `TodayDivider`.
+    @State private var hoverState = SidebarHoverState()
 
     /// Arc's sidebar width, which is also where a double-click on the edge puts it back.
     static let standardWidth: CGFloat = 270
@@ -58,9 +59,9 @@ struct Sidebar: View {
         .padding(.horizontal, Self.margin)
         .padding(.bottom, 3)
         .environment(\.sidebarIsCompact, width < Self.compactWidth)
-        .environment(\.sidebarIsHovered, isHovered)
+        .environment(hoverState)
         .contentShape(.rect)
-        .onHover { isHovered = $0 }
+        .onHover { hoverState.isHovered = $0 }
         .overlayPreferenceValue(AddressPillBoundsKey.self) { anchor in
             if store.isEditingAddress, let anchor { addressEditor(at: anchor) }
         }
@@ -121,8 +122,16 @@ private struct SpaceContent: View {
             FavoritesGrid(favorites: space.favorites)
             TabList(space: space)
         }
-        .padding(.top, 5)
+        .padding(.top, 6)
     }
+}
+
+/// Tracks sidebar hover separately from SwiftUI's environment values so entering/leaving the
+/// sidebar redraws only `TodayDivider` instead of the entire sidebar hierarchy.
+@MainActor
+@Observable
+private final class SidebarHoverState {
+    var isHovered = false
 }
 
 /// Arc's hairline between pinned and today's tabs, inset from the sidebar's edges, with Clear
@@ -131,10 +140,11 @@ private struct TodayDivider: View {
     let space: Space
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
-    @Environment(\.sidebarIsHovered) private var sidebarIsHovered
+    @Environment(SidebarHoverState.self) private var sidebarHover
     @State private var hovering = false
 
     var body: some View {
+        let sidebarIsHovered = sidebarHover.isHovered
         HStack(spacing: 8) {
             Rectangle().fill(.primary.opacity(0.15)).frame(height: 1)
             // Only while the pointer is over the sidebar; otherwise the line runs the full width.
@@ -158,7 +168,7 @@ private struct TodayDivider: View {
             }
         }
         .frame(height: TabListLayout.dividerHeight)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 8)
         .animation(.easeOut(duration: 0.15), value: sidebarIsHovered)
     }
 
@@ -172,8 +182,6 @@ private struct TodayDivider: View {
 extension EnvironmentValues {
     /// The sidebar has been dragged narrow, so controls make room for the page's name.
     @Entry var sidebarIsCompact = false
-    /// The pointer is somewhere over the sidebar.
-    @Entry var sidebarIsHovered = false
 }
 
 extension Animation {
@@ -194,7 +202,7 @@ private struct SidebarIconButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: 15))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.primary.opacity(isEnabled ? 0.7 : 0.3))
                 .frame(width: SidebarIconButtonStyle.size, height: 24)
                 .background {
@@ -218,19 +226,22 @@ private struct NavigationRow: View {
     @State private var reloadSpins = 0
 
     var body: some View {
-        let page = pool.existingPage(for: store.selectedTab?.id)
-        let _ = pool.revision
-        let isLoading = store.selectedTab.map { pool.loadingProgress[$0.id] != nil } ?? false
-        // Shares the title bar row with the traffic lights, on their center line (15.5pt).
+        let selectedID = store.selectedTab?.id
+        let page = pool.existingPage(for: selectedID)
+        let indicator = selectedID.map { pool.indicator(for: $0) }
+        let isLoading = indicator?.isLoading ?? false
+        let canGoBack = indicator?.canGoBack ?? (page?.canGoBack ?? false)
+        let canGoForward = indicator?.canGoForward ?? (page?.canGoForward ?? false)
+        // Shares the title bar row with the traffic lights, on their center line (20pt).
         // In a narrow sidebar, the toggle and reload move into a "…" menu, as in Arc.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button { toggleSidebar() } label: {
                     Image(systemName: sidebarSide == .left ? "sidebar.left" : "sidebar.right")
                 }
                 .help(store.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
                 Spacer()
-                backForward(page)
+                backForward(page, canGoBack: canGoBack, canGoForward: canGoForward)
                 if isLoading {
                     Button { page?.stopLoading() } label: { Image(systemName: "xmark") }
                         .help("Stop")
@@ -245,7 +256,7 @@ private struct NavigationRow: View {
                 }
             }
             HStack(spacing: 2) {
-                backForward(page)
+                backForward(page, canGoBack: canGoBack, canGoForward: canGoForward)
                 Menu {
                     Button(store.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") { toggleSidebar() }
                     if isLoading {
@@ -263,22 +274,22 @@ private struct NavigationRow: View {
             }
         }
         .buttonStyle(SidebarIconButtonStyle())
-        .frame(height: 31)
-        // The toggle's glyph starts ~12pt after the last traffic light (which ends at ~67pt);
-        // reload's glyph ends on the URL pill's right edge. On the right, there are no lights.
-        .padding(.leading, sidebarSide == .left ? 64 : -5)
-        .padding(.trailing, -5)
+        .frame(height: 40)
+        // The toggle's glyph starts ~11pt after the last traffic light (which ends at 72pt);
+        // reload aligns cleanly above the address pill's rightmost icon, matching Arc.
+        .padding(.leading, sidebarSide == .left ? 71 : 2)
+        .padding(.trailing, 2)
     }
 
     private func toggleSidebar() {
         withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
     }
 
-    @ViewBuilder private func backForward(_ page: (any BrowserPage)?) -> some View {
+    @ViewBuilder private func backForward(_ page: (any BrowserPage)?, canGoBack: Bool, canGoForward: Bool) -> some View {
         Button { page?.goBack() } label: { Image(systemName: "arrow.left") }
-            .disabled(!(page?.canGoBack ?? false))
+            .disabled(!canGoBack)
         Button { page?.goForward() } label: { Image(systemName: "arrow.right") }
-            .disabled(!(page?.canGoForward ?? false))
+            .disabled(!canGoForward)
     }
 }
 
@@ -300,7 +311,7 @@ private struct AddressPill: View {
 
     var body: some View {
         let url = tab?.url
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             HStack(spacing: 7) {
                 if let url {
                     Text(Self.displayHost(url)).lineLimit(1).truncationMode(.middle)
@@ -347,7 +358,7 @@ private struct AddressPill: View {
         }
         .buttonStyle(SidebarIconButtonStyle())
         .padding(.leading, 12)
-        .padding(.trailing, 4)
+        .padding(.trailing, 5)
         .frame(height: 36)
         .opacity(store.isEditingAddress ? 0 : 1)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.sidebarItem(colorScheme)))
@@ -424,11 +435,11 @@ private struct FavoriteTileStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isSelected ? Color.selectedRow(colorScheme) : hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
                     .shadow(color: .black.opacity(isSelected && colorScheme != .dark ? 0.12 : 0), radius: 1.5, y: 0.5)
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(LinearGradient(colors: [accent.opacity(0.75), .white.opacity(0.7), accent.opacity(0.45)],
                                                      startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5)
                 }
@@ -623,7 +634,7 @@ private struct FavoritesGrid: View {
                 switch slot {
                 case .favorite(let favorite): tile(favorite)
                 case .placeholder:
-                    DropPlaceholder(url: store.selectedSpace.flatMap { SidebarDrag.current?.url(in: $0) }, cornerRadius: 10)
+                    DropPlaceholder(url: store.selectedSpace.flatMap { SidebarDrag.current?.url(in: $0) }, cornerRadius: 12)
                         .frame(maxWidth: .infinity, minHeight: Self.tileHeight)
                 }
             }
@@ -651,21 +662,7 @@ private struct FavoritesGrid: View {
         }
         .buttonStyle(FavoriteTileStyle(isSelected: isHighlighted, accent: store.selectedSpace?.accent ?? .accentColor))
         .overlay(alignment: .topTrailing) {
-            if let id = favorite.tab?.id, TabSpeakerButton.shows(id, in: pool) {
-                TabSpeakerButton(tabID: id, size: 8)
-                    .glassEffect(.regular, in: .circle)
-                    .offset(x: 4, y: -4)
-            } else if let title = favorite.tab?.title, let count = PageBadge.unreadCount(inTitle: title) {
-                // Mail, chat and social apps put their unread count in the title.
-                Text(PageBadge.label(count))
-                    .font(.system(size: 9, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                    .background(Capsule().fill(Color.red))
-                    .offset(x: 4, y: -4)
-                    .allowsHitTesting(false)
-                    .transition(.scale.combined(with: .opacity))
-            }
+            FavoriteBadgeOverlay(favorite: favorite)
         }
         .modifier(FavoriteHoverCard(favorite: favorite))
         .onDrag { SidebarDrag.favorite(favorite.id).itemProvider(pool: pool) }
@@ -724,6 +721,31 @@ private struct FavoritesGrid: View {
     }
 }
 
+/// Speaker or unread-count badge for one favorite tile, scoped so audio state updates only
+/// redraw the single tile playing sound.
+private struct FavoriteBadgeOverlay: View {
+    let favorite: Favorite
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        if let id = favorite.tab?.id, pool.indicator(for: id).showsSpeaker {
+            TabSpeakerButton(tabID: id, size: 8)
+                .glassEffect(.regular, in: .circle)
+                .offset(x: 4, y: -4)
+        } else if let title = favorite.tab?.title, let count = PageBadge.unreadCount(inTitle: title) {
+            // Mail, chat and social apps put their unread count in the title.
+            Text(PageBadge.label(count))
+                .font(.system(size: 9, weight: .bold)).monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
+                .background(Capsule().fill(Color.red))
+                .offset(x: 4, y: -4)
+                .allowsHitTesting(false)
+                .transition(.scale.combined(with: .opacity))
+        }
+    }
+}
+
 /// The space's name, then its folders (Arc's pinned section), the divider, New Tab, and the
 /// space's loose tabs, with each split as one row. Folders nest and
 /// collapse like Arc's; a collapsed folder still shows the selected tab if it's inside.
@@ -767,14 +789,14 @@ private struct TabList: View {
     static let indent: CGFloat = 16
 
     private enum Row: Identifiable {
-        case folder(Folder, depth: Int)
+        case folder(Folder, depth: Int, tabCount: Int)
         case tab(BrowserTab, depth: Int, container: Folder.ID?)
         case split(Split, [BrowserTab], depth: Int, container: Folder.ID?)
         case gap(depth: Int)
 
         var id: String {
             switch self {
-            case .folder(let folder, _): folder.id.uuidString
+            case .folder(let folder, _, _): folder.id.uuidString
             case .tab(let tab, _, _): tab.id.uuidString
             case .split(let split, _, _, _): split.id.uuidString
             case .gap: "gap"
@@ -783,14 +805,14 @@ private struct TabList: View {
 
         var depth: Int {
             switch self {
-            case .folder(_, let depth), .tab(_, let depth, _), .split(_, _, let depth, _), .gap(let depth): depth
+            case .folder(_, let depth, _), .tab(_, let depth, _), .split(_, _, let depth, _), .gap(let depth): depth
             }
         }
 
         /// The folder the row sits in.
         var container: Folder.ID? {
             switch self {
-            case .folder(let folder, _): folder.parentID
+            case .folder(let folder, _, _): folder.parentID
             case .tab(_, _, let container), .split(_, _, _, let container): container
             case .gap: nil
             }
@@ -816,18 +838,35 @@ private struct TabList: View {
 
         var tabsByFolder: [Folder.ID?: [BrowserTab]] = [:]
         var tabsByID: [BrowserTab.ID: BrowserTab] = [:]
+        tabsByID.reserveCapacity(space.tabs.count)
         for tab in space.tabs {
             tabsByFolder[tab.folderID, default: []].append(tab)
             tabsByID[tab.id] = tab
         }
+        let allFolders = space.allFolders
         var foldersByParent: [Folder.ID?: [Folder]] = [:]
-        for folder in space.allFolders { foldersByParent[folder.parentID, default: []].append(folder) }
+        var foldersByID: [Folder.ID: Folder] = [:]
+        foldersByID.reserveCapacity(allFolders.count)
+        for folder in allFolders {
+            foldersByParent[folder.parentID, default: []].append(folder)
+            foldersByID[folder.id] = folder
+        }
+        // Precompute recursive tab counts for every folder in one O(F + T) pass so FolderRow
+        // doesn't rescan the folder tree and tab list on every redraw.
+        var subtreeTabCount: [Folder.ID: Int] = [:]
+        subtreeTabCount.reserveCapacity(allFolders.count)
+        func countTabs(in folderID: Folder.ID) -> Int {
+            if let cached = subtreeTabCount[folderID] { return cached }
+            var total = tabsByFolder[folderID]?.count ?? 0
+            for sub in foldersByParent[folderID] ?? [] { total += countTabs(in: sub.id) }
+            subtreeTabCount[folderID] = total
+            return total
+        }
         var splitByTab: [BrowserTab.ID: Split] = [:]
         for split in space.splits ?? [] { for id in split.tabIDs where splitByTab[id] == nil { splitByTab[id] = split } }
         // The selected tab's folder and the folders around it, which keep it visible when collapsed.
         let selectedFolderID = selectedID.flatMap { tabsByID[$0]?.folderID }
         var selectedAncestors = Set<Folder.ID>()
-        let foldersByID = Dictionary(space.allFolders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var current = selectedFolderID
         while let id = current, selectedAncestors.insert(id).inserted { current = foldersByID[id]?.parentID }
 
@@ -845,7 +884,7 @@ private struct TabList: View {
 
         func appendFolder(_ folder: Folder, depth: Int) {
             guard dragged != .folder(folder.id) else { return }
-            rows.append(.folder(folder, depth: depth))
+            rows.append(.folder(folder, depth: depth, tabCount: countTabs(in: folder.id)))
             if folder.isExpanded {
                 for sub in foldersByParent[folder.id] ?? [] { appendFolder(sub, depth: depth + 1) }
                 appendTabs(in: folder.id, depth: depth + 1)
@@ -860,7 +899,7 @@ private struct TabList: View {
         return rows
     }
 
-    private var rows: [Row] {
+    private func rowsWithGap(from staying: [Row]) -> [Row] {
         var rows = staying
         if let gap, store.activeDrag != nil {
             let index = min(gap, rows.count)
@@ -869,13 +908,15 @@ private struct TabList: View {
         return rows
     }
 
+    private var rows: [Row] { rowsWithGap(from: staying) }
+
     var body: some View {
         let rows = rows
         let pinned = pinnedCount(in: rows)
         ScrollView {
-            VStack(alignment: .leading, spacing: Self.spacing) {
+            LazyVStack(alignment: .leading, spacing: Self.spacing) {
                 // The space's name heads its pinned folders, as in Arc.
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
                     Text(space.name).lineLimit(1).fontWeight(.semibold)
                 }
@@ -890,7 +931,7 @@ private struct TabList: View {
                 TodayDivider(space: space)
 
                 Button { store.isCommandBarOpen = true } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 18)
                         Text("New Tab")
                     }
@@ -930,8 +971,8 @@ private struct TabList: View {
 
     @ViewBuilder private func rowView(_ row: Row) -> some View {
         switch row {
-        case .folder(let folder, let depth):
-            FolderRow(folder: folder, depth: depth, space: space, isSpringTarget: springFolder == folder.id,
+        case .folder(let folder, let depth, let tabCount):
+            FolderRow(folder: folder, depth: depth, tabCount: tabCount, isSpringTarget: springFolder == folder.id,
                       isDropTarget: dropFolder == folder.id && store.activeDrag != nil)
                 .onDrag { SidebarDrag.folder(folder.id).itemProvider(pool: pool) }
         case .tab(let tab, _, _):
@@ -970,7 +1011,7 @@ private struct TabList: View {
     /// into that folder; otherwise into the folder of the row after it (the space's loose tabs
     /// at the end).
     private func dropTarget(at index: Int, in rows: [Row]) -> (folder: Folder.ID?, before: Row?, depth: Int) {
-        if index > 0, case .folder(let folder, let depth) = rows[index - 1], folder.isExpanded {
+        if index > 0, case .folder(let folder, let depth, _) = rows[index - 1], folder.isExpanded {
             return (folder.id, rows.indices.contains(index) ? rows[index] : nil, depth + 1)
         }
         guard rows.indices.contains(index) else { return (nil, nil, 0) }
@@ -979,19 +1020,17 @@ private struct TabList: View {
     }
 
     /// The insertion point nearest the pointer, between rows.
-    private func dropIndex(at point: CGPoint) -> Int {
-        let rows = staying
+    private func dropIndex(at point: CGPoint, in rows: [Row]) -> Int {
         let position = TabListLayout.rowPosition(atY: point.y, pinnedCount: pinnedCount(in: rows))
         return min(max(Int(position.rounded()), 0), rows.count)
     }
 
     /// The folder whose row's middle half is under the pointer.
-    private func folderUnderPointer(_ point: CGPoint) -> Folder? {
+    private func folderUnderPointer(_ point: CGPoint, in rows: [Row]) -> Folder? {
         let pitch = Self.rowHeight + Self.spacing
-        let rows = staying
         let position = TabListLayout.rowPosition(atY: point.y, pinnedCount: pinnedCount(in: rows))
         let index = Int(floor(position))
-        guard rows.indices.contains(index), case .folder(let folder, _) = rows[index] else { return nil }
+        guard rows.indices.contains(index), case .folder(let folder, _, _) = rows[index] else { return nil }
         // Rows shift once a gap opens, so this is measured against the rows without one.
         let within = (position - CGFloat(index)) * pitch
         guard within > Self.rowHeight * 0.25, within < Self.rowHeight * 0.75 else { return nil }
@@ -1001,8 +1040,7 @@ private struct TabList: View {
     }
 
     /// The row under the pointer, for springing folders open.
-    private func row(at point: CGPoint) -> Row? {
-        let rows = rows
+    private func row(at point: CGPoint, in rows: [Row]) -> Row? {
         let index = Int(floor(TabListLayout.rowPosition(atY: point.y, pinnedCount: pinnedCount(in: rows))))
         return rows.indices.contains(index) ? rows[index] : nil
     }
@@ -1013,28 +1051,30 @@ private struct TabList: View {
         func validateDrop(info: DropInfo) -> Bool { SidebarDrag.current != nil }
 
         func dropUpdated(info: DropInfo) -> DropProposal? {
+            // Compute staying once per pointer move instead of three times.
+            let staying = list.staying
             // Over the middle of a folder row, the drop goes into the folder: highlight it
             // instead of opening a gap.
-            if let folder = list.folderUnderPointer(info.location) {
+            if let folder = list.folderUnderPointer(info.location, in: staying) {
                 if list.dropFolder != folder.id || list.gap != nil {
                     withAnimation(.dropReflow) {
                         list.dropFolder = folder.id
                         list.gap = nil
                     }
                 }
-                springOpen(.folder(folder, depth: 0))
+                springOpen(.folder(folder, depth: 0, tabCount: 0))
                 return DropProposal(operation: .move)
             }
             list.dropFolder = nil
-            let index = list.dropIndex(at: info.location)
+            let index = list.dropIndex(at: info.location, in: staying)
             if list.gap != index { withAnimation(.dropReflow) { list.gap = index } }
-            springOpen(list.row(at: info.location))
+            springOpen(list.row(at: info.location, in: list.rowsWithGap(from: staying)))
             return DropProposal(operation: .move)
         }
 
         /// A collapsed folder hovered for half a second opens.
         private func springOpen(_ row: Row?) {
-            guard case .folder(let folder, _) = row, !folder.isExpanded else { list.springFolder = nil; return }
+            guard case .folder(let folder, _, _) = row, !folder.isExpanded else { list.springFolder = nil; return }
             guard list.springFolder != folder.id else { return }
             list.springFolder = folder.id
             let store = list.store, spring = list.$springFolder
@@ -1069,7 +1109,7 @@ private struct TabList: View {
             // Dropped on a folder row: last in that folder.
             let anchorTab: BrowserTab.ID? = intoFolder != nil ? nil : target.before?.firstTabID
                 ?? (target.before == nil ? nil : space.tabs(in: target.folder).first?.id)
-            let anchorFolder: Folder.ID? = if case .folder(let folder, _) = target.before { folder.id } else { nil }
+            let anchorFolder: Folder.ID? = if case .folder(let folder, _, _) = target.before { folder.id } else { nil }
             let loading = SidebarDrag.load(from: info) { drag in
                 withAnimation(.dropReflow) {
                     gap.wrappedValue = nil
@@ -1107,7 +1147,7 @@ private struct Indented: ViewModifier {
 private struct FolderRow: View {
     let folder: Folder
     let depth: Int
-    let space: Space
+    let tabCount: Int
     var isSpringTarget = false
     /// A drag over the row would drop into this folder.
     var isDropTarget = false
@@ -1120,10 +1160,9 @@ private struct FolderRow: View {
     @FocusState private var nameFocused: Bool
 
     private var isRenaming: Bool { store.renamingFolderID == folder.id }
-    private var tabCount: Int { space.tabIDs(under: folder.id).count }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             FolderGlyph(isOpen: folder.isExpanded)
                 .foregroundStyle(.primary.opacity(0.9))
                 // Dimmed while a drag hovering it is about to spring it open.
@@ -1304,7 +1343,7 @@ private struct TabRow: View {
     private var isRenaming: Bool { store.renamingTabID == tab.id }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             FaviconView(url: tab.url, size: 18)
             if isRenaming {
                 SidebarNameField(placeholder: tab.title, text: $draftName, focused: $nameFocused,
@@ -1318,7 +1357,7 @@ private struct TabRow: View {
                     .animation(nil, value: isSelected)
             }
             Spacer(minLength: 0)
-            if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id) }
+            TabSpeakerSlot(tabID: tab.id)
             if hovering && tab.isUnloaded != true {
                 Button { pool.close(tab.id); store.closeTab(tab.id) } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
@@ -1382,15 +1421,14 @@ private struct TabRow: View {
                 Button("Use Page Title") { store.renameTab(tab.id, to: "") }
             }
             Button("Copy URL") { copy(tab) }
-            if pool.media[tab.id] != nil || pool.mutedTabs.contains(tab.id) {
-                Button(pool.mutedTabs.contains(tab.id) ? "Unmute Tab" : "Mute Tab") { pool.toggleMuted(tab.id) }
+            if pool.indicator(for: tab.id).showsSpeaker || pool.indicator(for: tab.id).isMuted {
+                Button(pool.indicator(for: tab.id).isMuted ? "Unmute Tab" : "Mute Tab") { pool.toggleMuted(tab.id) }
             }
             Button("Share…") { PageSharing.share(tab.url) }
             Divider()
             Button("Close Tab") { pool.close(tab.id); store.closeTab(tab.id) }
         }
         .animation(.smooth(duration: 0.25), value: isSelected)
-        .animation(.snappy(duration: 0.2), value: TabSpeakerButton.shows(tab.id, in: pool))
     }
 
     private func copy(_ tab: BrowserTab) {
@@ -1401,11 +1439,7 @@ private struct TabRow: View {
 
     /// Every folder in the space, depth first, for the Add to Folder menu.
     private var folderChoices: [(folder: Folder, depth: Int)] {
-        guard let space = store.selectedSpace else { return [] }
-        func walk(_ parent: Folder.ID?, _ depth: Int) -> [(folder: Folder, depth: Int)] {
-            space.subfolders(of: parent).flatMap { [($0, depth)] + walk($0.id, depth + 1) }
-        }
-        return walk(nil, 0)
+        store.selectedSpace?.folderOutline() ?? []
     }
 }
 
@@ -1509,9 +1543,9 @@ private struct SplitRow: View {
         HStack(spacing: 0) {
             if isRenaming || split.name != nil {
                 // A named split shows its icon (or its panes' favicons) and the name, as in Arc.
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     if let icon = split.icon {
-                        SpaceIconView(icon: icon, name: split.name ?? "").frame(width: 16, height: 16)
+                        SpaceIconView(icon: icon, name: split.name ?? "").frame(width: 18, height: 18)
                     } else {
                         HStack(spacing: -4) {
                             ForEach(tabs.prefix(3)) { FaviconView(url: $0.url, size: 14) }
@@ -1529,9 +1563,9 @@ private struct SplitRow: View {
                             .animation(nil, value: isSelected)
                     }
                     Spacer(minLength: 0)
-                    ForEach(tabs.filter { TabSpeakerButton.shows($0.id, in: pool) }) { TabSpeakerButton(tabID: $0.id, size: 9) }
+                    ForEach(tabs) { TabSpeakerSlot(tabID: $0.id, size: 9) }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
             } else {
                 ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                     if index > 0 {
@@ -1543,7 +1577,7 @@ private struct SplitRow: View {
                             // The weight changes at once while the highlight slides: animating it redrew
                             // the text of both rows in software on every frame of a tab switch.
                             .animation(nil, value: isSelected)
-                        if TabSpeakerButton.shows(tab.id, in: pool) { TabSpeakerButton(tabID: tab.id, size: 9) }
+                        TabSpeakerSlot(tabID: tab.id, size: 9)
                     }
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)

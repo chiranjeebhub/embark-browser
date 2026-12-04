@@ -87,34 +87,48 @@ enum LoginScript {
             }
             return found;
           };
-          let reported = false, pending = false, last = '', queued = false;
+          let reported = false, pending = false, last = '', queued = false, observingAttrs = false;
+          const isPwInput = (node) => node.tagName === 'INPUT' && node.type === 'password';
+          const hasPassword = (node) => node.nodeType === 1 &&
+            (isPwInput(node) || (node.childElementCount > 0 && node.querySelector('input[type=password]') !== null));
+          const observer = new MutationObserver((records) => {
+            if (queued || (reported && !pending)) return;
+            for (const r of records) {
+              if (r.type === 'attributes') {
+                if (hasPassword(r.target)) { scheduleCheck(); return; }
+              } else {
+                for (const n of r.addedNodes) { if (hasPassword(n)) { scheduleCheck(); return; } }
+                for (const n of r.removedNodes) { if (hasPassword(n)) { scheduleCheck(); return; } }
+              }
+            }
+          });
+          const syncObserver = (hasPwInDOM) => {
+            // Only observe style/class/hidden attributes when a password input actually exists in
+            // the DOM, so pages without login forms pay zero cost on CSS/class animations.
+            if (hasPwInDOM === observingAttrs) return;
+            observingAttrs = hasPwInDOM;
+            observer.disconnect();
+            observer.observe(document.documentElement, hasPwInDOM
+              ? { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] }
+              : { childList: true, subtree: true });
+          };
           const check = () => {
             queued = false;
             // Once the form is reported, only a submitted sign-in needs watching.
-            if (reported && !pending) return;
+            if (reported && !pending) { syncObserver(false); return; }
             // Most pages have no password field; finding none needs no layout.
-            const shown = document.querySelector('input[type=password]') !== null && passwords().length > 0;
-            if (shown && !reported) { reported = true; send({ kind: 'form' }); }
-            if (!shown && pending) { pending = false; send({ kind: 'gone' }); }
+            const hasPwInDOM = document.querySelector('input[type=password]') !== null;
+            syncObserver(hasPwInDOM);
+            const shown = hasPwInDOM && passwords().length > 0;
+            if (shown && !reported) { reported = true; send({ kind: 'form' }); if (!pending) syncObserver(false); }
+            if (!shown && pending) { pending = false; send({ kind: 'gone' }); syncObserver(false); }
           };
           // Pages change their DOM many times a second. Checking reads layout, so it runs at
           // most once per idle moment instead of on every change.
           const later = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 250 }) : (f) => setTimeout(f, 100);
           const scheduleCheck = () => { if (queued) return; queued = true; later(check); };
-          // Only changes that add, remove, show or hide a password field matter.
-          const hasPassword = (node) => node.nodeType === 1 &&
-            (node.matches('input[type=password]') || node.querySelector('input[type=password]') !== null);
-          const changed = (records) => {
-            if (queued || (reported && !pending)) return;
-            for (const r of records) {
-              if (r.type === 'attributes' ? hasPassword(r.target)
-                  : [...r.addedNodes].some(hasPassword) || [...r.removedNodes].some(hasPassword)) {
-                scheduleCheck();
-                return;
-              }
-            }
-          };
           const capture = () => {
+            if (document.querySelector('input[type=password]') === null) return;
             const filled = passwords().filter((p) => p.value);
             if (!filled.length) return;
             const user = usernameFor(filled[0]);
@@ -122,6 +136,7 @@ enum LoginScript {
             const entry = { kind: 'candidate', username: user ? user.value : '', password: filled[filled.length - 1].value };
             const key = entry.username + '\\u0000' + entry.password;
             pending = true;
+            syncObserver(true);
             if (key === last) return;
             last = key;
             send(entry);
@@ -133,7 +148,7 @@ enum LoginScript {
           document.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && e.target.tagName === 'INPUT') capture();
           }, true);
-          new MutationObserver(changed).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+          observer.observe(document.documentElement, { childList: true, subtree: true });
           check();
           window.__embarkFill = (username, password) => {
             const pw = passwords()[0];

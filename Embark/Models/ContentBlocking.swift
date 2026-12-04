@@ -85,29 +85,40 @@ extension ContentBlocking {
       const marked = '[id^="google_ads_iframe"],[id^="div-gpt-ad"],ins.adsbygoogle,[data-google-query-id],[data-ad-slot],[data-ad-unit],[data-ad],[data-adunit],[aria-label="Advertisement" i],[aria-label="Ads" i]';
       const label = /^\s*(advertisement|advertisements|ad|ads|sponsored|anzeige|publicité|publicidad|feedback|ad feedback|scroll to continue( with content)?|story continues below( this ad)?)\s*$/i;
       const hidden = new WeakSet();
+      // Known ad slot candidates found so far, so settle checks don't re-scan the whole DOM 4 more times.
+      const tracked = new Set();
 
-      const isSlot = (el) => {
-        if (el.matches?.(marked)) return true;
+      const hasAdName = (el) => {
         const name = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '');
-        return word.test(name);
+        return name.length > 1 && word.test(name);
       };
+
+      const isSlot = (el) => el.matches?.(marked) || hasAdName(el);
 
       // Nothing worth showing: no real image, video, canvas or text beyond an ad label.
       const isEmpty = (el) => {
         if (el === document.body || el === document.documentElement) return false;
-        if (el.querySelector('video, canvas, embed, object, input, textarea, select, button')) return false;
-        for (const img of el.querySelectorAll('img, picture, svg')) {
-          const r = img.getBoundingClientRect();
-          if (r.width > 2 && r.height > 2) return false;
+        if (el.childElementCount > 0) {
+          if (el.querySelector('video, canvas, embed, object, input, textarea, select, button')) return false;
+          for (const img of el.querySelectorAll('img, picture, svg')) {
+            const r = img.getBoundingClientRect();
+            if (r.width > 2 && r.height > 2) return false;
+          }
         }
-        const text = (el.innerText || '').trim();
-        if (text && !text.split('\n').every((line) => !line.trim() || label.test(line))) return false;
+        // Check textContent first (no layout cost); only read layout-forcing innerText when needed.
+        const rawText = (el.textContent || '').trim();
+        if (rawText) {
+          const text = (el.innerText || '').trim();
+          if (text && !text.split('\n').every((line) => !line.trim() || label.test(line))) return false;
+        }
         // Frames of blocked ads are empty; a frame from the page's own site might not be.
-        for (const frame of el.querySelectorAll('iframe')) {
-          try {
-            const doc = frame.contentDocument;
-            if (doc && doc.body && (doc.body.innerText.trim() || doc.body.querySelector('img, video'))) return false;
-          } catch (e) { /* another site's frame: its ad request was answered empty */ }
+        if (el.childElementCount > 0) {
+          for (const frame of el.querySelectorAll('iframe')) {
+            try {
+              const doc = frame.contentDocument;
+              if (doc && doc.body && (doc.body.innerText.trim() || doc.body.querySelector('img, video'))) return false;
+            } catch (e) { /* another site's frame: its ad request was answered empty */ }
+          }
         }
         return true;
       };
@@ -121,6 +132,7 @@ extension ContentBlocking {
       const hide = (el) => {
         el.style.setProperty('display', 'none', 'important');
         hidden.add(el);
+        tracked.delete(el);
       };
 
       // A bare block next to a slot that only holds the slot's space open (Wired's spacer).
@@ -134,31 +146,46 @@ extension ContentBlocking {
         for (const root of roots) {
           if (!root.isConnected) continue;
           if (root === document.documentElement) {
-            for (const el of document.querySelectorAll(marked)) candidates.add(el);
-            for (const el of document.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
+            for (const el of document.querySelectorAll(marked)) { if (!hidden.has(el)) candidates.add(el); }
+            for (const el of document.querySelectorAll('[id], [class]')) {
+              if (!hidden.has(el) && !candidates.has(el) && hasAdName(el)) candidates.add(el);
+            }
             continue;
           }
           for (let el = root, depth = 0; el && el !== document.body && depth < 6; el = el.parentElement, depth++) {
-            if (isSlot(el)) candidates.add(el);
+            if (!hidden.has(el) && isSlot(el)) candidates.add(el);
           }
-          for (const el of root.querySelectorAll('[id], [class]')) if (isSlot(el)) candidates.add(el);
-          for (const el of root.querySelectorAll(marked)) candidates.add(el);
+          for (const el of root.querySelectorAll(marked)) { if (!hidden.has(el)) candidates.add(el); }
+          for (const el of root.querySelectorAll('[id], [class]')) {
+            if (!hidden.has(el) && !candidates.has(el) && hasAdName(el)) candidates.add(el);
+          }
         }
         return candidates;
       };
 
-      const sweep = (roots = [document.documentElement]) => {
-        for (let el of slotsIn(roots)) {
-          if (hidden.has(el) || !el.isConnected || !takesSpace(el) || !isEmpty(el)) continue;
+      const sweepCandidates = (candidates) => {
+        // Pure read pass first, then write pass, eliminating per-slot layout thrashing.
+        const toHide = [];
+        for (let el of candidates) {
+          if (hidden.has(el) || !el.isConnected) { tracked.delete(el); continue; }
+          tracked.add(el);
+          if (!takesSpace(el) || !isEmpty(el)) continue;
           // Take a wrapper whose only content is this slot along with it, so its margins go too.
           while (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length === 1 &&
                  isEmpty(el.parentElement)) el = el.parentElement;
           const before = el.previousElementSibling, after = el.nextElementSibling;
-          hide(el);
-          if (isSpacer(before)) hide(before);
-          if (isSpacer(after)) hide(after);
+          toHide.push(el);
+          if (isSpacer(before)) toHide.push(before);
+          if (isSpacer(after)) toHide.push(after);
         }
+        for (const el of toHide) { if (!hidden.has(el)) hide(el); }
       };
+
+      const sweep = (roots = [document.documentElement]) => {
+        sweepCandidates(slotsIn(roots));
+      };
+
+      const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 500 }) : (f) => setTimeout(f, 0);
 
       // Pages add elements all the time (feeds, chat, timers). Only what was added since the
       // last sweep is looked at, so a busy page doesn't get its whole DOM rescanned and laid
@@ -186,9 +213,11 @@ extension ContentBlocking {
       };
       sweep();
       new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-      // Ad slots often fill in or get their size late; check the whole page a few more times
-      // while it settles.
-      [1000, 3000, 6000, 12000].forEach((t) => setTimeout(() => sweep(), t));
+      // Ad slots often fill in or get their size late; re-check known slots during idle slices
+      // without re-scanning every element in the document.
+      [1000, 3000, 6000, 12000].forEach((t) => setTimeout(() => {
+        if (tracked.size > 0) idle(() => sweepCandidates([...tracked]));
+      }, t));
     })();
     """#
 }

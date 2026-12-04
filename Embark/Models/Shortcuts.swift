@@ -189,7 +189,30 @@ struct ShortcutMap: Equatable {
 
     /// From what's saved; anything unreadable is the defaults.
     init(data: Data) {
-        changes = (try? JSONDecoder().decode([String: Change].self, from: data)) ?? [:]
+        if data.isEmpty {
+            changes = [:]
+        } else {
+            changes = (try? JSONDecoder().decode([String: Change].self, from: data)) ?? [:]
+        }
+    }
+
+    /// Reuses the last decoded map for identical saved bytes so menu updates don't re-parse JSON.
+    private static let cacheLock = NSLock()
+    nonisolated(unsafe) private static var cachedPair: (data: Data, map: ShortcutMap)?
+
+    static func cached(for data: Data) -> ShortcutMap {
+        if data.isEmpty { return ShortcutMap() }
+        cacheLock.lock()
+        if let pair = cachedPair, pair.data == data {
+            cacheLock.unlock()
+            return pair.map
+        }
+        cacheLock.unlock()
+        let map = ShortcutMap(data: data)
+        cacheLock.lock()
+        cachedPair = (data, map)
+        cacheLock.unlock()
+        return map
     }
 
     var data: Data { (try? JSONEncoder().encode(changes)) ?? Data() }

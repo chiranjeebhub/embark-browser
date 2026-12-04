@@ -38,10 +38,11 @@ targets:
       - package: Sparkle
     settings:
       base:
+        PRODUCT_NAME: Kite
         PRODUCT_BUNDLE_IDENTIFIER: dev.embark.browser
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Embark/App/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Embark
+        INFOPLIST_KEY_CFBundleDisplayName: Kite
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSCameraUsageDescription: Websites you allow can use your camera.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Websites you allow can use your microphone.
@@ -61,13 +62,13 @@ targets:
       - package: Sparkle
     settings:
       base:
-        PRODUCT_NAME: Embark
+        PRODUCT_NAME: Kite
         PRODUCT_BUNDLE_IDENTIFIER: dev.embark.browser
         # Separate output folder so this app doesn't overwrite the WebKit build of the same name.
         CONFIGURATION_BUILD_DIR: "$(BUILD_DIR)/$(CONFIGURATION)-chromium"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Embark/App/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Embark
+        INFOPLIST_KEY_CFBundleDisplayName: Kite
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSCameraUsageDescription: Websites you allow can use your camera.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Websites you allow can use your microphone.
@@ -90,7 +91,7 @@ targets:
       - path: Embark/Engine/CEF/HelperMain.mm
     settings:
       base:
-        PRODUCT_NAME: Embark Helper
+        PRODUCT_NAME: Kite Helper
         PRODUCT_BUNDLE_IDENTIFIER: dev.embark.browser.helper
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_LSUIElement: YES

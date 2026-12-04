@@ -12,8 +12,16 @@ final class PasswordStore {
     /// Every saved login, without passwords. Loaded on first use.
     private(set) var logins: [SavedLogin] = []
     @ObservationIgnored private var loaded = false
+    /// O(1) lookup indices rebuilt on `reload()`.
+    @ObservationIgnored private var loginsByProfile: [Profile.ID: [SavedLogin]] = [:]
+    @ObservationIgnored private var loginsByHostProfile: [HostProfileKey: [SavedLogin]] = [:]
     /// Sites the person said never to save passwords for.
     private(set) var neverSaveHosts: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "NeverSavePasswords") ?? [])
+
+    private struct HostProfileKey: Hashable {
+        let host: String
+        let profileID: Profile.ID
+    }
 
     /// Marks Embark's items, so other apps' passwords never show up here.
     private static let creator = NSNumber(value: 0x454D_424B as UInt32)  // 'EMBK'
@@ -25,6 +33,7 @@ final class PasswordStore {
     }
 
     func reload() {
+        loaded = true
         let query: [String: Any] = [
             kSecClass as String: kSecClassInternetPassword,
             kSecAttrCreator as String: Self.creator,
@@ -33,24 +42,38 @@ final class PasswordStore {
         ]
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let items = result as? [[String: Any]] else { logins = []; return }
-        logins = items.compactMap { item in
+              let items = result as? [[String: Any]] else {
+            logins = []
+            loginsByProfile = [:]
+            loginsByHostProfile = [:]
+            return
+        }
+        let sorted = items.compactMap { item -> SavedLogin? in
             guard let host = item[kSecAttrServer as String] as? String,
                   let domain = item[kSecAttrSecurityDomain as String] as? String,
                   let profileID = UUID(uuidString: domain) else { return nil }
             return SavedLogin(host: host, username: item[kSecAttrAccount as String] as? String ?? "", profileID: profileID)
         }
         .sorted { ($0.host, $0.username) < ($1.host, $1.username) }
+        var byProfile: [Profile.ID: [SavedLogin]] = [:]
+        var byHostProfile: [HostProfileKey: [SavedLogin]] = [:]
+        for login in sorted {
+            byProfile[login.profileID, default: []].append(login)
+            byHostProfile[HostProfileKey(host: login.host, profileID: login.profileID), default: []].append(login)
+        }
+        logins = sorted
+        loginsByProfile = byProfile
+        loginsByHostProfile = byHostProfile
     }
 
     func all(for profileID: Profile.ID) -> [SavedLogin] {
         loadIfNeeded()
-        return logins.filter { $0.profileID == profileID }
+        return loginsByProfile[profileID] ?? []
     }
 
     func logins(for host: String, profileID: Profile.ID) -> [SavedLogin] {
         loadIfNeeded()
-        return logins.filter { $0.host == host && $0.profileID == profileID }
+        return loginsByHostProfile[HostProfileKey(host: host, profileID: profileID)] ?? []
     }
 
     private func baseQuery(host: String, username: String, profileID: Profile.ID) -> [String: Any] {
@@ -75,6 +98,12 @@ final class PasswordStore {
     /// Adds the login, or changes its password if it's saved already.
     @discardableResult
     func save(host: String, username: String, password: String, profileID: Profile.ID) -> Bool {
+        let ok = saveItem(host: host, username: username, password: password, profileID: profileID)
+        reload()
+        return ok
+    }
+
+    private func saveItem(host: String, username: String, password: String, profileID: Profile.ID) -> Bool {
         let query = baseQuery(host: host, username: username, profileID: profileID)
         let data = Data(password.utf8)
         var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -86,7 +115,6 @@ final class PasswordStore {
             item[kSecAttrComment as String] = "Saved by Embark"
             status = SecItemAdd(item as CFDictionary, nil)
         }
-        reload()
         return status == errSecSuccess
     }
 
@@ -118,8 +146,9 @@ final class PasswordStore {
         var count = 0
         for row in PasswordCSV.parse(text) {
             guard let host = LoginHost.of(row.url) else { continue }
-            if save(host: host, username: row.username, password: row.password, profileID: profileID) { count += 1 }
+            if saveItem(host: host, username: row.username, password: row.password, profileID: profileID) { count += 1 }
         }
+        if count > 0 { reload() }
         return count
     }
 

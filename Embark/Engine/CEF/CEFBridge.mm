@@ -32,6 +32,7 @@
 #include <mutex>
 #include <objc/runtime.h>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -277,18 +278,20 @@ NSDate *DateFromBaseTime(const CefBaseTime &time) {
     return [NSDate dateWithTimeIntervalSince1970:(double)time.val / 1e6 - 11644473600.0];
 }
 
-/// "accounts.google.com" -> "google.com", "news.bbc.co.uk" -> "bbc.co.uk". A heuristic in place
-/// of the public suffix list, used to find a site's cookies.
-std::string RegistrableDomain(const std::string &host) {
-    std::vector<std::string> labels;
-    size_t start = 0, dot;
-    while ((dot = host.find('.', start)) != std::string::npos) { labels.push_back(host.substr(start, dot - start)); start = dot + 1; }
-    labels.push_back(host.substr(start));
-    if (labels.size() <= 2) return host;
-    size_t keep = (labels.back().size() == 2 && labels[labels.size() - 2].size() <= 3) ? 3 : 2;
-    std::string domain;
-    for (size_t i = labels.size() - std::min(keep, labels.size()); i < labels.size(); ++i) domain += (domain.empty() ? "" : ".") + labels[i];
-    return domain;
+/// "accounts.google.com" -> "google.com", "news.bbc.co.uk" -> "bbc.co.uk". Zero-allocation
+/// view heuristic in place of the public suffix list, used for first-party checks and cookies.
+std::string_view RegistrableDomainView(std::string_view host) {
+    size_t lastDot = host.rfind('.');
+    if (lastDot == std::string_view::npos) return host;
+    size_t secondLastDot = (lastDot == 0) ? std::string_view::npos : host.rfind('.', lastDot - 1);
+    if (secondLastDot == std::string_view::npos) return host;
+    size_t tldLen = host.size() - lastDot - 1;
+    size_t sldLen = lastDot - secondLastDot - 1;
+    if (tldLen == 2 && sldLen <= 3) {
+        size_t thirdLastDot = (secondLastDot == 0) ? std::string_view::npos : host.rfind('.', secondLastDot - 1);
+        return (thirdLastDot == std::string_view::npos) ? host : host.substr(thirdLastDot + 1);
+    }
+    return host.substr(secondLastDot + 1);
 }
 
 /// Counts the cookies for a URL and reports the total once the visit is over.
@@ -332,53 +335,201 @@ private:
 
 // MARK: Content blocking
 
-// The block list is swapped as a whole, so requests on the IO thread read a consistent one
-// without holding the lock while they look up.
-using DomainSet = std::unordered_set<std::string>;
-std::mutex gBlockingLock;
-std::shared_ptr<const DomainSet> gBlockedDomains;
-std::shared_ptr<const DomainSet> gAllowedSites;
-std::atomic<bool> gBlocksContent{false};
-
-std::shared_ptr<const DomainSet> Snapshot(const std::shared_ptr<const DomainSet> &set) {
-    std::lock_guard<std::mutex> lock(gBlockingLock);
-    return set;
+static inline uint64_t HashDomainView(std::string_view sv) {
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : sv) {
+        h ^= c;
+        h *= 1099511628211ULL;
+    }
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdULL;
+    h ^= h >> 33;
+    return h;
 }
 
-std::string LowercaseHost(const CefString &url) {
+/// Compact open-addressed domain set backed by one contiguous string arena: zero per-domain
+/// heap allocations, ~4x smaller in RAM, and zero-allocation string_view lookups on the IO thread.
+struct FlatDomainSet {
+    struct Slot {
+        uint32_t offset;
+        uint16_t length;
+        uint16_t tag;  // 0 = empty
+    };
+    std::string arena;
+    std::vector<Slot> table;
+    size_t mask = 0;
+    size_t count = 0;
+
+    bool empty() const { return count == 0; }
+    size_t size() const { return count; }
+
+    void reserveForBytes(size_t byteLen, size_t estimatedEntries) {
+        arena.reserve(byteLen);
+        size_t cap = 16;
+        while (cap < estimatedEntries * 2) cap <<= 1;
+        table.assign(cap, Slot{0, 0, 0});
+        mask = cap - 1;
+    }
+
+    void rehash(size_t newCap) {
+        std::vector<Slot> next(newCap, Slot{0, 0, 0});
+        size_t newMask = newCap - 1;
+        for (const auto &s : table) {
+            if (s.tag == 0) continue;
+            std::string_view sv(arena.data() + s.offset, s.length);
+            size_t idx = HashDomainView(sv) & newMask;
+            while (next[idx].tag != 0) idx = (idx + 1) & newMask;
+            next[idx] = s;
+        }
+        table = std::move(next);
+        mask = newMask;
+    }
+
+    bool insertLowercased(const char *start, size_t len) {
+        if (len == 0 || len > 65535) return false;
+        if (table.empty()) {
+            table.assign(16, Slot{0, 0, 0});
+            mask = 15;
+        } else if ((count + 1) * 10 >= table.size() * 7) {
+            rehash(table.size() * 2);
+        }
+        size_t offset = arena.size();
+        arena.resize(offset + len);
+        char *dst = arena.data() + offset;
+        for (size_t i = 0; i < len; ++i) {
+            unsigned char c = (unsigned char)start[i];
+            dst[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (char)c;
+        }
+        std::string_view sv(dst, len);
+        uint64_t h = HashDomainView(sv);
+        uint16_t tag = (uint16_t)(h >> 48) | 1;
+        size_t idx = h & mask;
+        while (table[idx].tag != 0) {
+            if (table[idx].tag == tag && table[idx].length == len &&
+                memcmp(arena.data() + table[idx].offset, dst, len) == 0) {
+                arena.resize(offset);
+                return false;
+            }
+            idx = (idx + 1) & mask;
+        }
+        table[idx] = Slot{(uint32_t)offset, (uint16_t)len, tag};
+        count++;
+        return true;
+    }
+
+    bool contains(std::string_view sv) const {
+        if (count == 0 || sv.empty() || sv.size() > 65535) return false;
+        uint64_t h = HashDomainView(sv);
+        uint16_t tag = (uint16_t)(h >> 48) | 1;
+        size_t idx = h & mask;
+        while (true) {
+            const Slot &s = table[idx];
+            if (s.tag == 0) return false;
+            if (s.tag == tag && s.length == sv.size() &&
+                memcmp(arena.data() + s.offset, sv.data(), sv.size()) == 0) {
+                return true;
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+};
+
+struct BlockingState {
+    std::shared_ptr<const FlatDomainSet> blocked;
+    std::shared_ptr<const FlatDomainSet> allowed;
+};
+
+// Both sets are snapshotted together under one lock so requests on the IO thread read a
+// consistent state with a single lock acquisition.
+std::mutex gBlockingLock;
+std::shared_ptr<const BlockingState> gBlockingState = std::make_shared<BlockingState>();
+std::atomic<bool> gBlocksContent{false};
+
+std::shared_ptr<const BlockingState> SnapshotBlocking() {
+    std::lock_guard<std::mutex> lock(gBlockingLock);
+    return gBlockingState;
+}
+
+/// Fast-path ASCII host extraction directly into a stack buffer, avoiding CefParseURL and heap
+/// allocations on normal http/https/ws URLs. Falls back to CefParseURL for non-ASCII, IPv6 or
+/// userinfo URLs.
+std::string_view LowercaseHostView(const CefString &url, char *buf, size_t bufCap, std::string &fallback) {
+    size_t len = url.length();
+    if (len == 0) return {};
+    const auto *chars = url.c_str();
+    size_t i = 0;
+    // Scan scheme: [A-Za-z][A-Za-z0-9+.-]*://
+    while (i < len) {
+        uint32_t c = (uint32_t)chars[i];
+        if (c == ':') break;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (i > 0 && ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.')))) {
+            goto slow_path;
+        }
+        ++i;
+    }
+    if (i + 3 >= len || chars[i] != ':' || chars[i + 1] != '/' || chars[i + 2] != '/') goto slow_path;
+    i += 3;
+    {
+        size_t hostStart = i;
+        size_t hostEnd = len;
+        bool sawPort = false;
+        while (i < len) {
+            uint32_t c = (uint32_t)chars[i];
+            if (c == '/' || c == '?' || c == '#') {
+                if (!sawPort) hostEnd = i;
+                break;
+            }
+            if (c == '@' || c == '[' || c == ']' || c <= ' ' || c >= 127) goto slow_path;
+            if (c == ':' && !sawPort) {
+                hostEnd = i;
+                sawPort = true;
+            }
+            ++i;
+        }
+        size_t outLen = hostEnd - hostStart;
+        if (outLen > bufCap) goto slow_path;
+        for (size_t k = 0; k < outLen; ++k) {
+            uint32_t c = (uint32_t)chars[hostStart + k];
+            buf[k] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (char)c;
+        }
+        return std::string_view(buf, outLen);
+    }
+slow_path:
     CefURLParts parts;
-    if (url.empty() || !CefParseURL(url, parts)) return std::string();
-    std::string host = CefString(&parts.host).ToString();
-    std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-    return host;
+    if (!CefParseURL(url, parts)) return {};
+    fallback = CefString(&parts.host).ToString();
+    for (char &ch : fallback) {
+        unsigned char c = (unsigned char)ch;
+        if (c >= 'A' && c <= 'Z') ch = (char)(c + 32);
+    }
+    return fallback;
 }
 
 /// Whether a request to `host` made by a page on `pageHost` is an ad or tracker to cancel. A
 /// site's own requests always go through, so visiting a listed site directly still works.
-bool IsBlocked(const std::string &host, const std::string &pageHost) {
-    if (!gBlocksContent.load(std::memory_order_relaxed) || host.empty()) return false;
-    auto domains = Snapshot(gBlockedDomains);
-    if (!domains || domains->empty()) return false;
+bool IsBlocked(std::string_view host, std::string_view pageHost, const BlockingState &state) {
+    if (host.empty() || !state.blocked || state.blocked->empty()) return false;
     if (!pageHost.empty()) {
-        std::string pageSite = RegistrableDomain(pageHost);
-        if (RegistrableDomain(host) == pageSite) return false;
+        if (RegistrableDomainView(host) == RegistrableDomainView(pageHost)) return false;
         // Exceptions are hosts ("cnn.com", "foo.github.io") covering their subdomains only, so
         // one github.io site's exception doesn't reach another's.
-        auto allowed = Snapshot(gAllowedSites);
-        if (allowed && !allowed->empty()) {
+        if (state.allowed && !state.allowed->empty()) {
+            const auto &allowed = *state.allowed;
             for (size_t start = 0; start < pageHost.size();) {
-                if (allowed->count(pageHost.substr(start))) return false;
+                if (allowed.contains(pageHost.substr(start))) return false;
                 size_t dot = pageHost.find('.', start);
-                if (dot == std::string::npos) break;
+                if (dot == std::string_view::npos) break;
                 start = dot + 1;
             }
         }
     }
     // "a.b.tracker.com", then "b.tracker.com", then "tracker.com".
+    const auto &blocked = *state.blocked;
     for (size_t start = 0; start < host.size();) {
-        if (domains->count(host.substr(start))) return true;
+        if (blocked.contains(host.substr(start))) return true;
         size_t dot = host.find('.', start);
-        if (dot == std::string::npos) break;
+        if (dot == std::string_view::npos) break;
         start = dot + 1;
     }
     return false;
@@ -633,9 +784,18 @@ public:
             blocked_ = 0;
             return nullptr;
         }
-        std::string pageHost = LowercaseHost(initiator);
-        if (pageHost.empty() && frame) pageHost = LowercaseHost(frame->GetURL());
-        if (!IsBlocked(LowercaseHost(request->GetURL()), pageHost)) return nullptr;
+        if (!gBlocksContent.load(std::memory_order_relaxed)) return nullptr;
+        auto state = SnapshotBlocking();
+        if (!state || !state->blocked || state->blocked->empty()) return nullptr;
+        char reqBuf[256], pageBuf[256];
+        std::string reqFallback, pageFallback;
+        std::string_view reqHost = LowercaseHostView(request->GetURL(), reqBuf, sizeof(reqBuf), reqFallback);
+        if (reqHost.empty()) return nullptr;
+        std::string_view pageHost = LowercaseHostView(initiator, pageBuf, sizeof(pageBuf), pageFallback);
+        if (pageHost.empty() && frame) {
+            pageHost = LowercaseHostView(frame->GetURL(), pageBuf, sizeof(pageBuf), pageFallback);
+        }
+        if (!IsBlocked(reqHost, pageHost, *state)) return nullptr;
         {
             // Counted once per address, so a script asking again doesn't inflate page info.
             std::lock_guard<std::mutex> lock(blockedLock_);
@@ -803,6 +963,9 @@ public:
     }
 
     bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t, const CefString &message, const CefString &, int) override {
+        // All Embark page-script messages start with '\x01'; skip UTF-16 -> NSString conversion
+        // for ordinary webpage console logs.
+        if (message.empty() || message.c_str()[0] != 0x01) return false;
         NSString *text = @(message.ToString().c_str());
         NSString *login = owner_.loginMessagePrefix, *media = owner_.mediaMessagePrefix;
         NSString *resultPrefix = owner_.scriptResultPrefix;
@@ -996,38 +1159,44 @@ private:
 }
 
 + (NSInteger)setContentBlockList:(NSData *)list {
-    auto domains = std::make_shared<DomainSet>();
-    domains->reserve(200000);
+    auto domains = std::make_shared<FlatDomainSet>();
+    domains->reserveForBytes(list.length, list.length / 16 + 16);
     const char *bytes = (const char *)list.bytes;
     const char *end = bytes + list.length;
     while (bytes < end) {
         const char *newline = (const char *)memchr(bytes, '\n', end - bytes);
         const char *lineEnd = newline ? newline : end;
         const char *start = bytes;
-        while (start < lineEnd && isspace((unsigned char)*start)) start++;
+        while (start < lineEnd && (unsigned char)*start <= ' ') start++;
         const char *stop = lineEnd;
-        while (stop > start && isspace((unsigned char)stop[-1])) stop--;
+        while (stop > start && (unsigned char)stop[-1] <= ' ') stop--;
         if (stop - start >= 2 && start[0] == '*' && start[1] == '.') start += 2;
         if (start < stop && *start != '#' && *start != '!') {
-            std::string domain(start, stop);
-            std::transform(domain.begin(), domain.end(), domain.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-            domains->insert(std::move(domain));
+            domains->insertLowercased(start, (size_t)(stop - start));
         }
         bytes = lineEnd + 1;
     }
     NSInteger count = (NSInteger)domains->size();
     std::lock_guard<std::mutex> lock(gBlockingLock);
-    gBlockedDomains = std::move(domains);
+    auto next = std::make_shared<BlockingState>(*gBlockingState);
+    next->blocked = std::move(domains);
+    gBlockingState = std::move(next);
     return count;
 }
 
-+ (void)setBlocksContent:(BOOL)block { gBlocksContent = block; }
++ (void)setBlocksContent:(BOOL)block { gBlocksContent.store(block, std::memory_order_relaxed); }
 
 + (void)setContentBlockingAllowedSites:(NSArray<NSString *> *)sites {
-    auto allowed = std::make_shared<DomainSet>();
-    for (NSString *site in sites) allowed->insert(site.lowercaseString.UTF8String);
+    auto allowed = std::make_shared<FlatDomainSet>();
+    allowed->reserveForBytes(sites.count * 24 + 16, sites.count + 4);
+    for (NSString *site in sites) {
+        const char *utf8 = site.UTF8String;
+        if (utf8) allowed->insertLowercased(utf8, strlen(utf8));
+    }
     std::lock_guard<std::mutex> lock(gBlockingLock);
-    gAllowedSites = std::move(allowed);
+    auto next = std::make_shared<BlockingState>(*gBlockingState);
+    next->allowed = std::move(allowed);
+    gBlockingState = std::move(next);
 }
 
 + (void)deleteCookiesInProfileDirectory:(NSURL *)directory completion:(void (^)(void))completion {
@@ -1229,7 +1398,7 @@ private:
     _browser->GetHost()->ExecuteDevToolsMethod(0, "Storage.clearDataForOrigin", params);
     // Cookies for the whole site, so subdomain logins go too.
     auto manager = _browser->GetHost()->GetRequestContext()->GetCookieManager(nullptr);
-    if (!manager || !manager->VisitAllCookies(new CookieDeleter(RegistrableDomain(url.host.UTF8String), completion))) completion();
+    if (!manager || !manager->VisitAllCookies(new CookieDeleter(std::string(RegistrableDomainView(url.host.UTF8String)), completion))) completion();
 }
 
 - (NSInteger)blockedRequestCount { return _client ? _client->BlockedCount() : 0; }

@@ -22,7 +22,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .privacy: "Privacy"
         case .shortcuts: "Shortcuts"
         case .updates: "Updates"
-        case .about: "About Embark"
+        case .about: "About Kite"
         }
     }
 
@@ -35,7 +35,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .autofill: "Addresses and cards, filled into forms for you."
         case .privacy: "Cookies, sign-ins and what sites can use."
         case .shortcuts: "Everything you can do from the keyboard."
-        case .updates: "New versions of Embark, checked for and installed by itself."
+        case .updates: "New versions of Kite, checked for and installed by itself."
         case .about: "Open source, made for the Mac."
         }
     }

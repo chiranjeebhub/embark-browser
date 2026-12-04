@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-16.5 -16.5 273 273">
+  <defs>
+    <linearGradient id="k-bg" x1="10" y1="10" x2="230" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="52%" stop-color="#EFF9FF"/>
+      <stop offset="100%" stop-color="#E4ECFF"/>
+    </linearGradient>
+    <radialGradient id="k-glow" cx="52%" cy="54%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.38"/>
+      <stop offset="55%" stop-color="#2DD4BF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="k-top" x1="45" y1="56" x2="190" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="k-mid" x1="78" y1="104" x2="190" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="k-fold" x1="86" y1="122" x2="142" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#312E81"/>
+    </linearGradient>
+    <filter id="k-sh" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7.5" flood-color="#1D4ED8" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <rect x="10" y="10" width="220" height="220" rx="50" fill="url(#k-bg)"/>
+  <rect x="10" y="10" width="220" height="220" rx="50" fill="url(#k-glow)"/>
+  <g filter="url(#k-sh)">
+    <polygon points="190,56 45,111 100,133" fill="url(#k-top)" fill-opacity="0.92"/>
+    <polygon points="190,56 100,133 116,183 129,146" fill="url(#k-fold)" fill-opacity="0.92"/>
+    <polygon points="190,56 129,146 164,184" fill="url(#k-mid)" fill-opacity="0.94"/>
+    <line x1="190" y1="56" x2="100" y2="133" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="2.3"/>
+    <line x1="190" y1="56" x2="129" y2="146" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="2.3"/>
+    <polyline points="45,111 190,56 164,184" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="1.9" stroke-linejoin="round"/>
+  </g>
+  <rect x="10.5" y="10.5" width="219" height="219" rx="49.5" fill="none" stroke="#000000" stroke-opacity="0.06"/>
+</svg>

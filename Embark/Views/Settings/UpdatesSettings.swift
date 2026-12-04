@@ -13,7 +13,7 @@ struct UpdatesSettings: View {
                         .resizable()
                         .frame(width: 42, height: 42)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Embark \(version)")
+                        Text("Kite \(version)")
                         statusLine
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
@@ -33,21 +33,21 @@ struct UpdatesSettings: View {
             if updater.isAvailable {
                 SettingsSection("Automatic updates") {
                     SettingToggle("Check for updates automatically",
-                                  detail: "Embark looks for a new version once a day.",
+                                  detail: "Kite looks for a new version once a day.",
                                   isOn: $updater.checksAutomatically)
                     SettingToggle("Download and install updates automatically",
-                                  detail: "Updates download in the background and install the next time you quit Embark.",
+                                  detail: "Updates download in the background and install the next time you quit Kite.",
                                   isOn: $updater.installsAutomatically)
                         .disabled(!updater.checksAutomatically)
                 }
             } else {
-                Text("This copy of Embark was built without an update key, so it can’t check for updates. Copies downloaded from GitHub Releases update themselves.")
+                Text("This copy of Kite was built without an update key, so it can’t check for updates. Copies downloaded from GitHub Releases update themselves.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 18)
                     .padding(.bottom, 8)
-                Link("Download Embark from GitHub",
+                Link("Download Kite from GitHub",
                      destination: URL(string: "https://github.com/chiranjeebhub/embark-browser/releases/latest")!)
             }
         }
@@ -62,16 +62,16 @@ struct UpdatesSettings: View {
         } else {
             switch updater.status {
             case .ready(let version):
-                Text("Embark \(version) is ready. It installs when you quit, or restart now.")
+                Text("Kite \(version) is ready. It installs when you quit, or restart now.")
             case .found(let version):
-                Text("Embark \(version) is available.")
+                Text("Kite \(version) is available.")
             case .failed(let message):
                 Text("Couldn’t check for updates: \(message)")
             case .upToDate, .idle:
                 if !updater.isAvailable {
                     Text("Updates are off in this build.")
                 } else if let lastCheck = updater.lastCheck {
-                    Text("\(updater.status == .upToDate ? "Embark is up to date. " : "")Last checked \(lastCheck.formatted(.relative(presentation: .named))).")
+                    Text("\(updater.status == .upToDate ? "Kite is up to date. " : "")Last checked \(lastCheck.formatted(.relative(presentation: .named))).")
                 } else {
                     Text("Not checked yet.")
                 }

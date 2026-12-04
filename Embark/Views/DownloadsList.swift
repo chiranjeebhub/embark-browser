@@ -93,10 +93,15 @@ struct DownloadRow: View {
     let download: Download
     @Environment(PagePool.self) private var pool
     @State private var hovering = false
+    /// Cached per download state/file so hovering and progress updates don't hit FileManager or NSWorkspace.
+    @State private var cachedIcon: NSImage?
+    @State private var isOpenable = false
+
+    private var iconKey: String { "\(download.id)-\(download.state)-\(download.fileURL?.path ?? download.fileName)" }
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: icon).resizable().frame(width: 32, height: 32)
+            Image(nsImage: cachedIcon ?? fallbackIcon).resizable().frame(width: 32, height: 32)
                 .opacity(download.state == .complete || download.state == .inProgress ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 3) {
                 Text(download.fileName).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
@@ -123,6 +128,7 @@ struct DownloadRow: View {
             return NSItemProvider(contentsOf: file) ?? NSItemProvider()
         }
         .help(download.url?.host() ?? download.fileName)
+        .onChange(of: iconKey, initial: true) { refreshFileState() }
     }
 
     @ViewBuilder private var action: some View {
@@ -143,12 +149,17 @@ struct DownloadRow: View {
         }
     }
 
-    private var isOpenable: Bool {
-        download.state == .complete && download.fileURL.map { FileManager.default.fileExists(atPath: $0.path) } == true
+    private func refreshFileState() {
+        let openable = download.state == .complete && download.fileURL.map { FileManager.default.fileExists(atPath: $0.path) } == true
+        isOpenable = openable
+        if openable, let file = download.fileURL {
+            cachedIcon = NSWorkspace.shared.icon(forFile: file.path)
+        } else {
+            cachedIcon = fallbackIcon
+        }
     }
 
-    private var icon: NSImage {
-        if isOpenable, let file = download.fileURL { return NSWorkspace.shared.icon(forFile: file.path) }
+    private var fallbackIcon: NSImage {
         let ext = (download.fileName as NSString).pathExtension
         return NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
     }

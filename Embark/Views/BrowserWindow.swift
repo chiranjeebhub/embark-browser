@@ -32,7 +32,7 @@ struct BrowserWindow: View {
     /// How far the peeking sidebar's card sits from the window's top, side and bottom edges.
     static let peekInset: CGFloat = 8
     /// Above the page when the sidebar is on the right: room for the traffic lights.
-    static let titleStripHeight: CGFloat = 30
+    static let titleStripHeight: CGFloat = 36
 
     private var sidebarEdge: Edge { sidebarSide == .right ? .trailing : .leading }
 
@@ -70,31 +70,7 @@ struct BrowserWindow: View {
             if showsSidebar && !onRight { pinnedSidebar }
             // The page keeps the same top edge whether or not the sidebar is shown.
             content
-                .overlay {
-                    if let peek = store.peekTab, let space = store.selectedSpace, let profile = store.profile(for: space) {
-                        PeekCard(tab: peek, profile: profile)
-                    }
-                }
-                .animation(.snappy(duration: 0.22), value: store.peekTab?.id)
-                .overlay {
-                    if store.isCommandBarOpen {
-                        CommandBar().transition(.opacity.combined(with: .scale(scale: 0.98)))
-                    }
-                }
-                // The ⌃Tab switcher and toasts are centered over the page, not the window.
-                .overlay {
-                    if let switcher = store.tabSwitcher, let space = store.selectedSpace {
-                        TabSwitcherView(switcher: switcher, space: space)
-                    }
-                }
-                .overlay(alignment: .top) {
-                    if let toast = store.toast {
-                        ToastView(toast: toast)
-                            .padding(.top, 14)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                }
-                .animation(.snappy(duration: 0.22), value: store.toast)
+                .overlay { WindowTransientOverlays() }
                 // With the sidebar hidden, the mini player floats over the page's corner.
                 .overlay(alignment: onRight ? .bottomTrailing : .bottomLeading) {
                     if !showsSidebar && !isPageFullscreen {
@@ -153,7 +129,6 @@ struct BrowserWindow: View {
         .preferredColorScheme(colorScheme(for: theme.appearance))
         .ignoresSafeArea(.container, edges: .top)
         .animation(.smooth(duration: 0.35), value: store.selectedSpaceID)
-        .animation(.snappy(duration: 0.2), value: store.isCommandBarOpen)
         .task { await sleepIdleTabs() }
         .onChange(of: pool.memoryPressureEvents) {
             // macOS is short of memory: tabs sleep after a few minutes instead of half an hour.
@@ -220,7 +195,7 @@ struct BrowserWindow: View {
                 .overlay(alignment: .topLeading) {
                     // Where the system lights sit relative to the window, but relative to the card.
                     // On the right, the system's own stay above the page.
-                    if sidebarSide == .left { CardTrafficLights().padding(.leading, 9).padding(.top, 9) }
+                    if sidebarSide == .left { CardTrafficLights().padding(.leading, 12).padding(.top, 13) }
                 }
                 .padding([.top, .bottom], Self.peekInset)
                 .padding(sidebarEdge == .leading ? .leading : .trailing, Self.peekInset)
@@ -354,95 +329,9 @@ struct BrowserWindow: View {
                     }
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if let id = pool.findTabID, visibleTabIDs.contains(id) {
-                    FindBar()
-                        .padding(.top, 10)
-                        .padding(.trailing, 12)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.snappy(duration: 0.18), value: pool.findTabID)
-            // A thin bar along the page's top edge while it loads.
-            .overlay(alignment: .top) { PageLoadingBar(tabID: tab.id) }
-            .overlay(alignment: .top) {
-                if let notice = pool.zoomNotice, visibleTabIDs.contains(notice.tabID) {
-                    Text(Zoom.percent(notice.factor))
-                        .font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                        .padding(.horizontal, 14).frame(height: 30)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.top, 14)
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.2), value: pool.zoomNotice?.count)
-            .overlay(alignment: .top) {
-                if let notice = pool.tools.notice, visibleTabIDs.contains(notice.tabID) {
-                    Text(notice.text)
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 16).frame(height: 32)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.top, 14)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.snappy(duration: 0.22), value: pool.tools.notice?.count)
-            .overlay(alignment: .top) {
-                // Permission prompts for the pages on screen, one at a time.
-                let visible = visibleTabIDs
-                if let request = pool.permissionRequests.first(where: { visible.contains($0.tabID) }) {
-                    PermissionPromptCard(request: request)
-                        .padding(.top, 14)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .id(request.id)
-                }
-            }
-            .animation(.snappy(duration: 0.2), value: pool.permissionRequests.map(\.id))
-            .overlay {
-                if let warning = pool.certificateWarnings[tab.id] {
-                    CertificateWarningView(tabID: tab.id, warning: warning).id(warning.id)
-                }
-            }
-            .overlay(alignment: .top) {
-                if let request = pool.credentialRequests[tab.id] {
-                    CredentialPromptCard(tabID: tab.id, request: request)
-                        .padding(.top, 14)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .id(request.id)
-                }
-            }
-            .animation(.snappy(duration: 0.2), value: pool.credentialRequests[tab.id]?.id)
-            .overlay(alignment: .top) {
-                if let login = pool.pendingLogins[tab.id] {
-                    SavePasswordCard(tabID: tab.id, login: login)
-                        .padding(.top, 14)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                } else if let pending = pool.pendingAutofill[tab.id] {
-                    SaveAutofillCard(tabID: tab.id, pending: pending)
-                        .padding(.top, 14)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                } else if pool.loginForms.contains(tab.id), case let logins = pool.savedLogins(for: tab.id), !logins.isEmpty {
-                    FillPasswordCard(tabID: tab.id, logins: logins)
-                        .padding(.top, 14)
-                        .id(tab.id)
-                } else if pool.autofillForms[tab.id] != nil,
-                          case let addresses = pool.addressChoices(for: tab.id), case let cards = pool.cardChoices(for: tab.id),
-                          !addresses.isEmpty || !cards.isEmpty {
-                    FillAutofillCard(tabID: tab.id, addresses: addresses, cards: cards)
-                        .padding(.top, 14)
-                        .id(tab.id)
-                }
-            }
-            .animation(.snappy(duration: 0.2), value: pool.pendingLogins[tab.id])
-            .animation(.snappy(duration: 0.2), value: pool.pendingAutofill[tab.id])
-            .overlay(alignment: .bottom) {
-                if pool.unsupportedVideoTabs.contains(tab.id) {
-                    UnsupportedVideoCard(tabID: tab.id)
-                        .padding(.bottom, 14)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(.snappy(duration: 0.2), value: pool.unsupportedVideoTabs.contains(tab.id))
+            // Overlays live in dedicated subviews so find, zoom, permission, login, autofill and
+            // loading-bar updates never re-evaluate BrowserWindow, Sidebar or PageHost.
+            .overlay { PageOverlays(tabID: tab.id, visibleTabIDs: visibleTabIDs) }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { PageDropHandler.pageSize = $0 }
             .onDrop(of: [.utf8PlainText], delegate: PageDropHandler(store: store, zone: $pageDropZone))
             .animation(.snappy(duration: 0.2), value: pageDropZone)
@@ -608,6 +497,192 @@ private struct PageDropHandler: DropDelegate {
     @MainActor static var pageSize = CGSize(width: 1, height: 1)
 }
 
+/// Transient overlays over the page card (Peek, Command Bar, ⌃Tab switcher, Toast), isolated
+/// so opening or updating them never re-evaluates `BrowserWindow` or `Sidebar`.
+private struct WindowTransientOverlays: View {
+    @Environment(BrowserStore.self) private var store
+
+    var body: some View {
+        ZStack {
+            if let peek = store.peekTab, let space = store.selectedSpace, let profile = store.profile(for: space) {
+                PeekCard(tab: peek, profile: profile)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.snappy(duration: 0.22), value: store.peekTab?.id)
+        .overlay {
+            if store.isCommandBarOpen {
+                CommandBar().transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: store.isCommandBarOpen)
+        // The ⌃Tab switcher and toasts are centered over the page, not the window.
+        .overlay {
+            if let switcher = store.tabSwitcher, let space = store.selectedSpace {
+                TabSwitcherView(switcher: switcher, space: space)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let toast = store.toast {
+                ToastView(toast: toast)
+                    .padding(.top, 14)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: store.toast)
+    }
+}
+
+/// Per-page overlays (find bar, loading bar, notices, prompts, login & autofill cards),
+/// isolated into their own subviews so updates never trigger `BrowserWindow.body`.
+private struct PageOverlays: View {
+    let tabID: BrowserTab.ID
+    let visibleTabIDs: Set<BrowserTab.ID>
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .overlay(alignment: .topTrailing) { FindBarOverlay(visibleTabIDs: visibleTabIDs) }
+            // A thin bar along the page's top edge while it loads.
+            .overlay(alignment: .top) { PageLoadingBar(tabID: tabID) }
+            .overlay(alignment: .top) { PageNoticesOverlay(visibleTabIDs: visibleTabIDs) }
+            .overlay(alignment: .top) { PagePromptsOverlay(tabID: tabID, visibleTabIDs: visibleTabIDs) }
+            .overlay { CertificateOverlay(tabID: tabID) }
+            .overlay(alignment: .top) { FormPromptsOverlay(tabID: tabID) }
+            .overlay(alignment: .bottom) { UnsupportedVideoOverlay(tabID: tabID) }
+    }
+}
+
+private struct FindBarOverlay: View {
+    let visibleTabIDs: Set<BrowserTab.ID>
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        Group {
+            if let id = pool.findTabID, visibleTabIDs.contains(id) {
+                FindBar()
+                    .padding(.top, 10)
+                    .padding(.trailing, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.18), value: pool.findTabID)
+    }
+}
+
+private struct PageNoticesOverlay: View {
+    let visibleTabIDs: Set<BrowserTab.ID>
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let notice = pool.zoomNotice, visibleTabIDs.contains(notice.tabID) {
+                Text(Zoom.percent(notice.factor))
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.top, 14)
+                    .transition(.opacity)
+            }
+            if let notice = pool.tools.notice, visibleTabIDs.contains(notice.tabID) {
+                Text(notice.text)
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 16).frame(height: 32)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.top, 14)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: pool.zoomNotice?.count)
+        .animation(.snappy(duration: 0.22), value: pool.tools.notice?.count)
+    }
+}
+
+private struct PagePromptsOverlay: View {
+    let tabID: BrowserTab.ID
+    let visibleTabIDs: Set<BrowserTab.ID>
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // Permission prompts for the pages on screen, one at a time.
+            if let request = pool.permissionRequests.first(where: { visibleTabIDs.contains($0.tabID) }) {
+                PermissionPromptCard(request: request)
+                    .padding(.top, 14)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(request.id)
+            }
+            if let request = pool.credentialRequests[tabID] {
+                CredentialPromptCard(tabID: tabID, request: request)
+                    .padding(.top, 14)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(request.id)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: pool.permissionRequests.map(\.id))
+        .animation(.snappy(duration: 0.2), value: pool.credentialRequests[tabID]?.id)
+    }
+}
+
+private struct CertificateOverlay: View {
+    let tabID: BrowserTab.ID
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        if let warning = pool.certificateWarnings[tabID] {
+            CertificateWarningView(tabID: tabID, warning: warning).id(warning.id)
+        }
+    }
+}
+
+private struct FormPromptsOverlay: View {
+    let tabID: BrowserTab.ID
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        Group {
+            if let login = pool.pendingLogins[tabID] {
+                SavePasswordCard(tabID: tabID, login: login)
+                    .padding(.top, 14)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let pending = pool.pendingAutofill[tabID] {
+                SaveAutofillCard(tabID: tabID, pending: pending)
+                    .padding(.top, 14)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else if pool.loginForms.contains(tabID), case let logins = pool.savedLogins(for: tabID), !logins.isEmpty {
+                FillPasswordCard(tabID: tabID, logins: logins)
+                    .padding(.top, 14)
+                    .id(tabID)
+            } else if pool.autofillForms[tabID] != nil,
+                      case let addresses = pool.addressChoices(for: tabID), case let cards = pool.cardChoices(for: tabID),
+                      !addresses.isEmpty || !cards.isEmpty {
+                FillAutofillCard(tabID: tabID, addresses: addresses, cards: cards)
+                    .padding(.top, 14)
+                    .id(tabID)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: pool.pendingLogins[tabID])
+        .animation(.snappy(duration: 0.2), value: pool.pendingAutofill[tabID])
+    }
+}
+
+private struct UnsupportedVideoOverlay: View {
+    let tabID: BrowserTab.ID
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        let unsupported = pool.unsupportedVideoTabs.contains(tabID)
+        Group {
+            if unsupported {
+                UnsupportedVideoCard(tabID: tabID)
+                    .padding(.bottom, 14)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: unsupported)
+    }
+}
+
 /// The window's theme, fading toward the next space's during a swipe. Its own view so a swipe
 /// redraws only the background, not the whole window, on every frame.
 private struct WindowBackground: View {
@@ -620,14 +695,15 @@ private struct WindowBackground: View {
         ZStack {
             ThemeBackground(theme: theme)
             if let neighborTheme {
-                ThemeBackground(theme: neighborTheme).opacity(Double(abs(store.swipeProgress)))
+                // Primary ThemeBackground already provides WindowBlur; avoid a second full-window GPU blur pass.
+                ThemeBackground(theme: neighborTheme, panel: true).opacity(Double(abs(store.swipeProgress)))
             }
         }
     }
 }
 
-/// A thin bar along the page's top edge that fills as the page loads, then fades. It reads the
-/// progress itself, so each step redraws only the bar.
+/// A thin bar along the page's top edge that fills as the page loads, then fades. It reads only
+/// its own tab's `TabIndicator`, so progress ticks in background tabs cause zero redraws.
 private struct PageLoadingBar: View {
     let tabID: BrowserTab.ID
     @Environment(PagePool.self) private var pool
@@ -635,7 +711,7 @@ private struct PageLoadingBar: View {
     @State private var shown = 0.0
 
     var body: some View {
-        let progress = pool.loadingProgress[tabID]
+        let progress = pool.indicator(for: tabID).loadingProgress
         GeometryReader { geo in
             Capsule()
                 .fill(Color.accentColor)
@@ -705,19 +781,50 @@ private struct SidebarResizeHandle: View {
     }
 }
 
-/// Shows or hides the window's traffic lights.
+/// Shows or hides the window's traffic lights and configures the unified-compact titlebar.
 private struct WindowButtons: NSViewRepresentable {
     let isVisible: Bool
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    final class HostView: NSView {
+        var isVisible = true
 
-    func updateNSView(_ view: NSView, context: Context) {
-        let isVisible = isVisible
-        DispatchQueue.main.async {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            // An empty unified-compact toolbar puts the system traffic lights at (12, 13)
+            // (center y = 20pt), giving them proper breathing room inside macOS's rounded corner
+            // and matching Arc's titlebar geometry.
+            if window.toolbar == nil {
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
+                window.toolbarStyle = .unifiedCompact
+                let toolbar = NSToolbar(identifier: "KiteBrowserToolbar")
+                toolbar.allowsUserCustomization = false
+                window.toolbar = toolbar
+            }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                view.window?.standardWindowButton(kind)?.isHidden = !isVisible
+                window.standardWindowButton(kind)?.isHidden = !isVisible
             }
         }
+    }
+
+    func makeNSView(context: Context) -> HostView {
+        let view = HostView()
+        view.isVisible = isVisible
+        return view
+    }
+
+    func updateNSView(_ view: HostView, context: Context) {
+        let needsToolbar = view.window != nil && view.window?.toolbar == nil
+        let needsToggle = view.isVisible != isVisible || (view.window != nil && view.window?.standardWindowButton(.closeButton)?.isHidden != !isVisible)
+        view.isVisible = isVisible
+        guard needsToolbar || needsToggle else { return }
+        DispatchQueue.main.async { view.apply() }
     }
 }
 
@@ -775,6 +882,7 @@ private struct WindowReader: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context: Context) {
+        guard window !== view.window else { return }
         DispatchQueue.main.async { if window !== view.window { window = view.window } }
     }
 }

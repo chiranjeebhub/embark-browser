@@ -84,9 +84,11 @@ struct AutofillCard: Codable, Identifiable, Hashable {
         return String(format: "%02d/%02d", expMonth, expYear % 100)
     }
 
+    private static let gregorian = Calendar(identifier: .gregorian)
+
     func isExpired(now: Date = .now) -> Bool {
         guard let expMonth, let expYear else { return false }
-        let today = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: now)
+        let today = Self.gregorian.dateComponents([.year, .month], from: now)
         return (expYear, expMonth) < (today.year ?? 0, today.month ?? 0)
     }
 }
@@ -263,41 +265,50 @@ enum AutofillField: String, CaseIterable {
         let tokens = info.autocomplete.lowercased().split(separator: " ")
         // The site said what the field is, and it's something else (a one-time code, a new password…).
         if let last = tokens.last, !["on", "off", "nope", "false", "no"].contains(last), !last.hasPrefix("section-") { return nil }
-        let text = [info.name, info.elementID, info.label, info.placeholder].joined(separator: " ").lowercased()
         if info.type == "email" { return .email }
-        if info.type == "tel", !matches(text, #"card|cc|cvc|cvv|zip|postal"#) { return .phone }
-        if matches(text, #"search|coupon|promo|gift|voucher|captcha|user.?name|login|otp|one.?time|verification.?code|discount"#) { return nil }
-        for (field, pattern) in patterns where matches(text, pattern) {
-            if field == .fullName, matches(text, #"user|company|business|card|first|last|given|family|middle|nick|display"#) { continue }
+        let text = [info.name, info.elementID, info.label, info.placeholder].joined(separator: " ")
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        if info.type == "tel", !matches(text, range: range, regex: telExcludeRegex) { return .phone }
+        if matches(text, range: range, regex: nonAutofillRegex) { return nil }
+        for (field, regex) in compiledPatterns where matches(text, range: range, regex: regex) {
+            if field == .fullName, matches(text, range: range, regex: fullNameExcludeRegex) { continue }
             return field
         }
         return nil
     }
 
+    private static func compile(_ pattern: String) -> NSRegularExpression {
+        try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    private static let telExcludeRegex = compile(#"card|cc|cvc|cvv|zip|postal"#)
+    private static let nonAutofillRegex = compile(#"search|coupon|promo|gift|voucher|captcha|user.?name|login|otp|one.?time|verification.?code|discount"#)
+    private static let fullNameExcludeRegex = compile(#"user|company|business|card|first|last|given|family|middle|nick|display"#)
+
     /// In the order they're tried: card fields before names, since "name on card" is a name.
-    private static let patterns: [(AutofillField, String)] = [
-        (.cardSecurityCode, #"cvc|cvv|csc|security.?code|card.?verification|\bcid\b|\bcvn\b"#),
-        (.cardExpMonth, #"(exp|card|cc).{0,16}(month|\bmm\b)"#),
-        (.cardExpYear, #"(exp|card|cc).{0,16}(year|\byy)"#),
-        (.cardExpiry, #"expir|exp.?date|\bexp\b|mm.?/.?yy|valid.?(thru|through)|card.?exp|cc.?exp"#),
-        (.cardName, #"name.?on.?card|card.?holder|cardholder|cc.?name|card.?name|holder.?name|nameoncard"#),
-        (.cardNumber, #"card.?number|card.?num|cardnum|cc.?num|ccnumber|credit.?card|debit.?card|card.?no\b|\bpan\b|acct.?num"#),
-        (.email, #"e.?mail"#),
-        (.phone, #"phone|mobile|\btel\b|telephone|\bcell"#),
-        (.organization, #"company|organi[sz]ation|business.?name|\borg\b"#),
-        (.line2, #"address.?(line)?.?2|addr.?2|\bapt\b|apartment|suite|\bunit\b|floor|address2|line.?2"#),
-        (.line1, #"address.?(line)?.?1|addr.?1|address1|line.?1|street|\baddress\b|\baddr\b"#),
-        (.city, #"city|town|locality|suburb|address.?level.?2"#),
-        (.postalCode, #"zip|postal|post.?code|postcode|pin.?code|\bplz\b"#),
-        (.country, #"country"#),
-        (.state, #"state|province|region|county|prefecture|address.?level.?1"#),
-        (.givenName, #"first.?name|given.?name|\bfname|forename|first\b"#),
-        (.familyName, #"last.?name|family.?name|surname|\blname|last\b"#),
-        (.fullName, #"full.?name|your.?name|\bname\b|^name"#),
+    private static let compiledPatterns: [(AutofillField, NSRegularExpression)] = [
+        (.cardSecurityCode, compile(#"cvc|cvv|csc|security.?code|card.?verification|\bcid\b|\bcvn\b"#)),
+        (.cardExpMonth, compile(#"(exp|card|cc).{0,16}(month|\bmm\b)"#)),
+        (.cardExpYear, compile(#"(exp|card|cc).{0,16}(year|\byy)"#)),
+        (.cardExpiry, compile(#"expir|exp.?date|\bexp\b|mm.?/.?yy|valid.?(thru|through)|card.?exp|cc.?exp"#)),
+        (.cardName, compile(#"name.?on.?card|card.?holder|cardholder|cc.?name|card.?name|holder.?name|nameoncard"#)),
+        (.cardNumber, compile(#"card.?number|card.?num|cardnum|cc.?num|ccnumber|credit.?card|debit.?card|card.?no\b|\bpan\b|acct.?num"#)),
+        (.email, compile(#"e.?mail"#)),
+        (.phone, compile(#"phone|mobile|\btel\b|telephone|\bcell"#)),
+        (.organization, compile(#"company|organi[sz]ation|business.?name|\borg\b"#)),
+        (.line2, compile(#"address.?(line)?.?2|addr.?2|\bapt\b|apartment|suite|\bunit\b|floor|address2|line.?2"#)),
+        (.line1, compile(#"address.?(line)?.?1|addr.?1|address1|line.?1|street|\baddress\b|\baddr\b"#)),
+        (.city, compile(#"city|town|locality|suburb|address.?level.?2"#)),
+        (.postalCode, compile(#"zip|postal|post.?code|postcode|pin.?code|\bplz\b"#)),
+        (.country, compile(#"country"#)),
+        (.state, compile(#"state|province|region|county|prefecture|address.?level.?1"#)),
+        (.givenName, compile(#"first.?name|given.?name|\bfname|forename|first\b"#)),
+        (.familyName, compile(#"last.?name|family.?name|surname|\blname|last\b"#)),
+        (.fullName, compile(#"full.?name|your.?name|\bname\b|^name"#)),
     ]
 
-    private static func matches(_ text: String, _ pattern: String) -> Bool {
-        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    private static func matches(_ text: String, range: NSRange, regex: NSRegularExpression) -> Bool {
+        regex.firstMatch(in: text, range: range) != nil
     }
 
     /// The HTML autofill tokens (https://html.spec.whatwg.org/#autofill-field).
@@ -506,26 +517,37 @@ enum Regions {
         return [trimmed]
     }
 
+    private static let englishLocale = Locale(identifier: "en_US")
+    private static let regionByLowerName: [String: String] = {
+        var map: [String: String] = [
+            "usa": "US", "united states of america": "US", "u.s.a.": "US", "u.s.": "US",
+            "uk": "GB", "great britain": "GB", "england": "GB",
+        ]
+        for region in Locale.Region.isoRegions {
+            let id = region.identifier
+            if let en = englishLocale.localizedString(forRegionCode: id) { map[en.lowercased()] = id }
+            if let cur = Locale.current.localizedString(forRegionCode: id), map[cur.lowercased()] == nil { map[cur.lowercased()] = id }
+        }
+        return map
+    }()
+
     /// "United States" → ["United States", "US", "USA", "United States of America"], and the
     /// same from a code.
     static func countryNames(_ country: String) -> [String] {
         let trimmed = country.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [""] }
-        let english = Locale(identifier: "en_US")
-        var code: String?
-        if trimmed.count == 2, english.localizedString(forRegionCode: trimmed.uppercased()) != nil {
+        let lower = trimmed.lowercased()
+        let code: String?
+        if let mapped = regionByLowerName[lower] {
+            code = mapped
+        } else if trimmed.count == 2, englishLocale.localizedString(forRegionCode: trimmed.uppercased()) != nil {
             code = trimmed.uppercased()
         } else {
-            code = Locale.Region.isoRegions.first {
-                english.localizedString(forRegionCode: $0.identifier)?.caseInsensitiveCompare(trimmed) == .orderedSame
-                    || Locale.current.localizedString(forRegionCode: $0.identifier)?.caseInsensitiveCompare(trimmed) == .orderedSame
-            }?.identifier
+            code = nil
         }
-        if ["usa", "united states of america", "u.s.a.", "u.s."].contains(trimmed.lowercased()) { code = "US" }
-        if ["uk", "great britain", "england"].contains(trimmed.lowercased()) { code = "GB" }
         guard let code else { return [trimmed] }
         var names = [trimmed, code]
-        if let name = english.localizedString(forRegionCode: code) { names.append(name) }
+        if let name = englishLocale.localizedString(forRegionCode: code) { names.append(name) }
         if code == "US" { names += ["USA", "United States of America"] }
         if code == "GB" { names += ["UK", "Great Britain"] }
         var seen = Set<String>()
@@ -577,8 +599,8 @@ enum AutofillScript {
           if (window.__embarkAutofill) return;
           window.__embarkAutofill = true;
           const send = (m) => { try { \(send); } catch (e) {} };
-          const skip = ['hidden', 'password', 'submit', 'button', 'checkbox', 'radio', 'file', 'image', 'reset',
-                        'search', 'range', 'color', 'date', 'datetime-local', 'time', 'week', 'select-multiple'];
+          const skip = new Set(['hidden', 'password', 'submit', 'button', 'checkbox', 'radio', 'file', 'image', 'reset',
+                                'search', 'range', 'color', 'date', 'datetime-local', 'time', 'week', 'select-multiple']);
           const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
           const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
           const labelOf = (el) => {
@@ -590,25 +612,42 @@ enum AutofillScript {
             }
             return clean(t);
           };
-          const groupOf = (el) => {
-            const section = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/)
-              .filter((t) => t.startsWith('section-') || t === 'shipping' || t === 'billing').join(' ');
-            return section + '|' + (el.form ? [...document.forms].indexOf(el.form) : -1);
+          const groupOf = (el, formIndex) => {
+            const ac = el.getAttribute('autocomplete');
+            let section = '';
+            if (ac) {
+              section = ac.toLowerCase().split(/\\s+/)
+                .filter((t) => t.startsWith('section-') || t === 'shipping' || t === 'billing').join(' ');
+            }
+            return section + '|' + (el.form ? (formIndex.get(el.form) ?? -1) : -1);
           };
           let next = 0, last = null, timer = 0, sent = '', focused = '';
           const scan = () => {
             timer = 0;
-            const list = [];
-            for (const el of document.querySelectorAll('input, select, textarea')) {
-              if (list.length >= 80) break;
+            // Read pass first: gather visible fields without mutating attributes to avoid layout thrashing.
+            const raw = document.querySelectorAll('input, select, textarea');
+            const found = [];
+            for (const el of raw) {
+              if (found.length >= 80) break;
               const type = (el.type || '').toLowerCase();
-              if (skip.includes(type) || el.disabled || !visible(el)) continue;
-              if (!el.dataset.embarkAf) el.dataset.embarkAf = String(++next);
-              list.push({ id: el.dataset.embarkAf, ac: el.getAttribute('autocomplete') || '', name: el.name || '',
-                          el: el.id || '', label: labelOf(el), ph: el.placeholder || '', type,
-                          tag: el.tagName.toLowerCase(), max: el.maxLength > 0 ? el.maxLength : 0, g: groupOf(el) });
+              if (skip.has(type) || el.disabled || !visible(el)) continue;
+              found.push([el, type]);
             }
-            const key = list.map((f) => f.id).join(',');
+            const formIndex = new Map();
+            const forms = document.forms;
+            for (let i = 0; i < forms.length; i++) formIndex.set(forms[i], i);
+            // Write pass: tag elements and build payload.
+            const list = [];
+            let key = '';
+            for (let i = 0; i < found.length; i++) {
+              const el = found[i][0], type = found[i][1];
+              let id = el.dataset.embarkAf;
+              if (!id) { id = String(++next); el.dataset.embarkAf = id; }
+              key += (i ? ',' : '') + id;
+              list.push({ id, ac: el.getAttribute('autocomplete') || '', name: el.name || '',
+                          el: el.id || '', label: labelOf(el), ph: el.placeholder || '', type,
+                          tag: el.tagName.toLowerCase(), max: el.maxLength > 0 ? el.maxLength : 0, g: groupOf(el, formIndex) });
+            }
             if (key === last) return;
             last = key;
             send({ kind: 'af-fields', fields: list });
@@ -617,14 +656,21 @@ enum AutofillScript {
           // Rescans only when form fields come or go: busy pages change their DOM constantly,
           // and a scan reads layout for every field.
           const fieldSelector = 'input, select, textarea';
-          const hasField = (node) => node.nodeType === 1 && (node.matches(fieldSelector) || node.querySelector(fieldSelector) !== null);
+          const isFieldTag = (tag) => tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+          const hasField = (node) => {
+            if (node.nodeType !== 1) return false;
+            if (isFieldTag(node.tagName)) return true;
+            return node.childElementCount > 0 && node.querySelector(fieldSelector) !== null;
+          };
           const changed = (records) => {
             if (timer) return;
             for (const r of records) {
-              if ([...r.addedNodes].some(hasField) || [...r.removedNodes].some(hasField)) { later(); return; }
+              for (const n of r.addedNodes) { if (hasField(n)) { later(); return; } }
+              for (const n of r.removedNodes) { if (hasField(n)) { later(); return; } }
             }
           };
           const capture = () => {
+            if (next === 0) return;
             const values = {};
             for (const el of document.querySelectorAll('[data-embark-af]')) {
               const v = el.tagName === 'SELECT' ? ((el.selectedOptions[0] || {}).text || el.value) : el.value;
@@ -637,16 +683,16 @@ enum AutofillScript {
           };
           document.addEventListener('focusin', (e) => {
             // A field that was hidden at the last scan (shown by a class or style change).
-            if (e.target && e.target.matches && e.target.matches(fieldSelector) && !e.target.dataset.embarkAf) scan();
+            if (e.target && isFieldTag(e.target.tagName) && !e.target.dataset.embarkAf) scan();
             const id = e.target && e.target.dataset && e.target.dataset.embarkAf;
             if (id && id !== focused) { focused = id; send({ kind: 'af-focus', id }); }
           }, true);
           document.addEventListener('submit', capture, true);
           document.addEventListener('click', (e) => {
-            if (e.target.closest && e.target.closest('button, input[type=submit], [role=button]')) capture();
+            if (next > 0 && e.target.closest && e.target.closest('button, input[type=submit], [role=button]')) capture();
           }, true);
           document.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && e.target.tagName === 'INPUT') capture();
+            if (next > 0 && e.key === 'Enter' && e.target.tagName === 'INPUT') capture();
           }, true);
           new MutationObserver(changed).observe(document.documentElement, { childList: true, subtree: true });
           scan();

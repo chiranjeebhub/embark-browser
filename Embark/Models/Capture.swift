@@ -33,6 +33,6 @@ enum Capture {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        return "Embark Capture \(formatter.string(from: date)).png"
+        return "Kite Capture \(formatter.string(from: date)).png"
     }
 }

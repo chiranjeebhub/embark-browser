@@ -231,6 +231,7 @@ private struct MiniPlayerCard: View {
 }
 
 /// The speaker on a tab playing sound. Clicking it mutes or unmutes the tab.
+/// Observes only its own tab's `TabIndicator` so audio updates never redraw other rows.
 struct TabSpeakerButton: View {
     let tabID: BrowserTab.ID
     var size: CGFloat = 11
@@ -238,13 +239,13 @@ struct TabSpeakerButton: View {
 
     /// Whether a tab shows the speaker: it plays sound, or it's muted with media in it.
     @MainActor static func shows(_ id: BrowserTab.ID, in pool: PagePool) -> Bool {
-        guard let state = pool.media[id] else { return false }
-        return state.isPlaying || pool.mutedTabs.contains(id)
+        pool.indicator(for: id).showsSpeaker
     }
 
     var body: some View {
-        let muted = pool.mutedTabs.contains(tabID)
-        let playing = pool.media[tabID]?.isPlaying == true
+        let indicator = pool.indicator(for: tabID)
+        let muted = indicator.isMuted
+        let playing = indicator.isPlayingAudio
         Button { pool.toggleMuted(tabID) } label: {
             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: size, weight: .semibold))
@@ -257,5 +258,23 @@ struct TabSpeakerButton: View {
         .buttonStyle(.plain)
         .help(muted ? "Unmute Tab" : "Mute Tab")
         .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+}
+
+/// Renders `TabSpeakerButton` only when this tab is playing or muted, scoping observation
+/// so `TabRow` and `SplitRow` bodies don't re-evaluate on audio updates.
+struct TabSpeakerSlot: View {
+    let tabID: BrowserTab.ID
+    var size: CGFloat = 11
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        let shows = pool.indicator(for: tabID).showsSpeaker
+        Group {
+            if shows {
+                TabSpeakerButton(tabID: tabID, size: size)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: shows)
     }
 }

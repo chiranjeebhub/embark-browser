@@ -15,7 +15,7 @@ enum Welcome {
 
         var title: String {
             switch self {
-            case .hello: "Welcome to Embark"
+            case .hello: "Welcome to Kite"
             case .bringOver: "Make it yours"
             case .look: "Pick a look"
             case .keys: "A few keys to know"

@@ -48,7 +48,7 @@ struct PasswordsSettings: View {
 
             if shown.isEmpty {
                 ContentUnavailableView(search.isEmpty ? "No Saved Passwords" : "No Matches", systemImage: "key",
-                                       description: Text(search.isEmpty ? "Embark offers to save a password after you sign in to a site." : ""))
+                                       description: Text(search.isEmpty ? "Kite offers to save a password after you sign in to a site." : ""))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
             } else {
@@ -145,7 +145,7 @@ struct PasswordsSettings: View {
               await PasswordStore.authenticate(reason: "export your saved passwords") else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "Embark Passwords.csv"
+        panel.nameFieldStringValue = "Kite Passwords.csv"
         panel.message = "Anyone who opens this file can read your passwords. Delete it after importing it."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {

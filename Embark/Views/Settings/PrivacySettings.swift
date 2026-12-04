@@ -43,7 +43,7 @@ struct PrivacySettings: View {
                         .onChange(of: blocksThirdPartyCookies) { pool.setBlocksThirdPartyCookies(blocksThirdPartyCookies) }
                 }
                 SettingToggle("Start every session signed out",
-                              detail: "Clears cookies and site storage for every profile each time Embark starts.",
+                              detail: "Clears cookies and site storage for every profile each time Kite starts.",
                               isOn: $signsOutAtLaunch)
             }
 
@@ -69,7 +69,7 @@ struct PrivacySettings: View {
             .id("Site permissions")
 
             if !pool.supportsSiteSettings {
-                emptyNote("Saved site permissions are listed in the Chromium version of Embark.")
+                emptyNote("Saved site permissions are listed in the Chromium version of Kite.")
             } else if shown.isEmpty {
                 emptyNote("No site has a saved permission yet. When you allow or block a site’s camera, microphone, notifications or sound, it shows up here.")
             } else {

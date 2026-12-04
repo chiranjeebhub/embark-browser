@@ -46,6 +46,7 @@ struct TabSwitcherView: View {
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.06)))
             Text(tab.displayTitle)
                 .font(.system(size: 11, weight: isHighlighted ? .semibold : .regular))
+                .animation(nil, value: isHighlighted)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(height: 28, alignment: .top)

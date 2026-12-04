@@ -44,7 +44,7 @@ struct WelcomeView: View {
                     choice(symbol: "bookmark.fill", title: "Import bookmarks", detail: "From Chrome, Brave, Edge, Safari or a file.") {
                         Button("Import…") { showsImport = true }
                     }
-                    choice(symbol: "globe", title: "Default browser", detail: "Links you click in other apps open in Embark.") {
+                    choice(symbol: "globe", title: "Default browser", detail: "Links you click in other apps open in Kite.") {
                         if isDefault {
                             Label("Default", systemImage: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.green)
                         } else {

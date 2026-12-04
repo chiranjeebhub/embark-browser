@@ -137,7 +137,7 @@ struct ImportSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "lock.fill").foregroundStyle(.yellow)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("macOS keeps Safari’s bookmarks private. Turn on Embark in Full Disk Access, then try again.")
+                    Text("macOS keeps Safari’s bookmarks private. Turn on Kite in Full Disk Access, then try again.")
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 14) {
                         Button("Open Privacy & Security Settings…") {

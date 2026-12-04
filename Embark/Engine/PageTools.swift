@@ -103,9 +103,17 @@ final class PageTools {
               let json = await page.evaluate(PageScripts.probe),
               let probe = try? JSONDecoder().decode(PageScripts.Probe.self, from: Data(json.utf8)),
               urls[id] == url else { return }
+        // Run NaturalLanguage's ML model off the main thread so page-load completion never hitches the UI.
+        let sample = probe.sample, declared = probe.lang
+        let detected = await Task.detached(priority: .utility) { () -> (language: String?, foreign: String?) in
+            let language = PageLanguage.detect(sample: sample, declared: declared)
+            let foreign = language.flatMap { PageLanguage.isForeign($0) ? $0 : nil }
+            return (language, foreign)
+        }.value
+        guard urls[id] == url else { return }
         probedURLs[id] = url
-        let language = PageLanguage.detect(sample: probe.sample, declared: probe.lang)
-        let foreign = language.flatMap { PageLanguage.isForeign($0) ? $0 : nil }
+        let language = detected.language
+        let foreign = detected.foreign
         traits[id] = Traits(isReaderable: probe.readerable, foreignLanguage: foreign, language: language)
         // Translate ▸ Always translate this language.
         if let foreign, translations[id] == nil, PageLanguage.autoTranslated.contains(PageLanguage.key(foreign)) {

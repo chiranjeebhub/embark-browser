@@ -42,8 +42,11 @@ private struct ExtensionsPopover: View {
             }
         }
         .padding(.vertical, 10)
-        // Chromium writes newly installed extensions to disk a few seconds later, so read on every open.
-        .onAppear { extensions = pool.extensions(for: profile) }
+        // Chromium writes newly installed extensions to disk a few seconds later, so read on every open,
+        // off the main thread so opening the popover never stalls on Preferences + manifest disk I/O.
+        .task(id: profile.id) {
+            extensions = await pool.loadExtensions(for: profile)
+        }
         .animation(.snappy(duration: 0.2), value: opened)
     }
 
@@ -214,13 +217,26 @@ private struct ExtensionRow: View {
     }
 }
 
+/// Caches decoded extension icons in memory so hovering extension rows never re-reads disk.
+@MainActor
+private enum ExtensionIconCache {
+    private static var images: [URL: NSImage] = [:]
+
+    static func image(for file: URL) -> NSImage? {
+        if let cached = images[file] { return cached }
+        guard let data = try? Data(contentsOf: file), let decoded = FaviconCache.decode(data) else { return nil }
+        images[file] = decoded
+        return decoded
+    }
+}
+
 /// The extension's own icon, else its initial on a tile.
 private struct ExtensionIcon: View {
     let ext: InstalledExtension
     let size: CGFloat
 
     var body: some View {
-        if let file = ext.iconFile, let image = NSImage(contentsOf: file) {
+        if let file = ext.iconFile, let image = ExtensionIconCache.image(for: file) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)

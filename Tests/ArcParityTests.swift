@@ -296,7 +296,7 @@ struct LibraryTests {
             == CGRect(x: 200, y: 100, width: 400, height: 300))
         #expect(Capture.pixelRect(selection: nil, viewSize: view, imageSize: image) == CGRect(origin: .zero, size: image))
         let date = Date(timeIntervalSince1970: 0)
-        #expect(Capture.fileName(at: date, timeZone: TimeZone(identifier: "UTC")!) == "Embark Capture 1970-01-01 at 00.00.00.png")
+        #expect(Capture.fileName(at: date, timeZone: TimeZone(identifier: "UTC")!) == "Kite Capture 1970-01-01 at 00.00.00.png")
     }
 
     @Test func aDraggedCardTakesANeighborsPlacePastHalfway() {

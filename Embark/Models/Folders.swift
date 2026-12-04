@@ -126,10 +126,14 @@ extension Space {
     /// Puts tabs into `folder` (nil for loose tabs), in their order, before `anchor` or after
     /// the folder's last tab.
     mutating func moveTabs(_ ids: [BrowserTab.ID], to folder: Folder.ID?, before anchor: BrowserTab.ID? = nil) {
-        var moving = ids.compactMap { id in tabs.first { $0.id == id } }
+        let idSet = Set(ids)
+        var byID: [BrowserTab.ID: BrowserTab] = [:]
+        byID.reserveCapacity(idSet.count)
+        for tab in tabs where idSet.contains(tab.id) { byID[tab.id] = tab }
+        var moving = ids.compactMap { byID[$0] }
         guard !moving.isEmpty else { return }
         for i in moving.indices { moving[i].folderID = folder }
-        tabs.removeAll { ids.contains($0.id) }
+        tabs.removeAll { idSet.contains($0.id) }
         let index = anchor.flatMap { a in tabs.firstIndex { $0.id == a } }
             ?? tabs.lastIndex { $0.folderID == folder }.map { $0 + 1 }
             ?? tabs.count
@@ -143,23 +147,44 @@ extension Space {
         guard let folder = folder(id) else { return [] }
         let removed = Set(folderAndDescendants(id))
         let tabIDs = tabIDs(under: id)
+        let tabIDSet = Set(tabIDs)
         folders = allFolders.filter { !removed.contains($0.id) }
         if closingTabs {
-            tabs.removeAll { tabIDs.contains($0.id) }
+            tabs.removeAll { tabIDSet.contains($0.id) }
             splits = splits?.compactMap { split in
                 var split = split
-                split.tabIDs.removeAll { tabIDs.contains($0) }
+                split.tabIDs.removeAll { tabIDSet.contains($0) }
                 guard split.tabIDs.count >= 2 else { return nil }
                 split.evenOut()
                 return split
             }
-            if let selected = selectedTabID, tabIDs.contains(selected) { selectedTabID = tabs.first?.id }
+            if let selected = selectedTabID, tabIDSet.contains(selected) { selectedTabID = tabs.first?.id }
             return tabIDs
         }
         for i in tabs.indices where tabs[i].folderID.map(removed.contains) ?? false {
             tabs[i].folderID = folder.parentID
         }
         return []
+    }
+
+    /// Every folder in the space in depth-first order with its depth, computed in O(F).
+    func folderOutline() -> [(folder: Folder, depth: Int)] {
+        let all = allFolders
+        guard !all.isEmpty else { return [] }
+        var childrenByParent: [Folder.ID?: [Folder]] = [:]
+        childrenByParent.reserveCapacity(all.count)
+        for folder in all { childrenByParent[folder.parentID, default: []].append(folder) }
+        var result: [(folder: Folder, depth: Int)] = []
+        result.reserveCapacity(all.count)
+        func walk(_ parent: Folder.ID?, _ depth: Int) {
+            guard let children = childrenByParent[parent] else { return }
+            for child in children {
+                result.append((child, depth))
+                walk(child.id, depth + 1)
+            }
+        }
+        walk(nil, 0)
+        return result
     }
 
     /// Marks a folder's tabs (and its subfolders') unloaded, returning those that were loaded.

@@ -6,6 +6,55 @@ import Observation
 @MainActor
 @Observable
 final class PagePool: BrowserPageDelegate {
+    /// Per-tab UI state observed independently by each tab's loading bar, navigation row,
+    /// speaker icon, Little window, and Peek card. Updating one tab's progress, navigation
+    /// state, or audio never invalidates unrelated tabs or windows.
+    @MainActor
+    @Observable
+    final class TabIndicator {
+        var loadingProgress: Double?
+        var isLoading = false
+        var canGoBack = false
+        var canGoForward = false
+        var navigationRevision = 0
+        var showsSpeaker = false
+        var isPlayingAudio = false
+        var isMuted = false
+    }
+
+    @ObservationIgnored private var tabIndicators: [BrowserTab.ID: TabIndicator] = [:]
+
+    func indicator(for id: BrowserTab.ID) -> TabIndicator {
+        if let existing = tabIndicators[id] { return existing }
+        let created = TabIndicator()
+        if let page = pages[id] {
+            created.canGoBack = page.canGoBack
+            created.canGoForward = page.canGoForward
+        }
+        if let progress = loadingProgress[id] {
+            created.loadingProgress = progress
+            created.isLoading = true
+        }
+        created.isMuted = mutedTabs.contains(id)
+        if let state = media[id] {
+            created.isPlayingAudio = state.isPlaying
+            created.showsSpeaker = state.isPlaying || created.isMuted
+        }
+        tabIndicators[id] = created
+        return created
+    }
+
+    private func syncAudioIndicator(for id: BrowserTab.ID) {
+        guard let ind = tabIndicators[id] else { return }
+        let muted = mutedTabs.contains(id)
+        let state = media[id]
+        let playing = state?.isPlaying == true
+        let shows = state != nil && (playing || muted)
+        if ind.isMuted != muted { ind.isMuted = muted }
+        if ind.isPlayingAudio != playing { ind.isPlayingAudio = playing }
+        if ind.showsSpeaker != shows { ind.showsSpeaker = shows }
+    }
+
     @ObservationIgnored private let engine: BrowserEngine
     /// macOS's WebKit, for streaming sites the main engine can't play (see ProtectedMedia).
     /// nil when the main engine is WebKit already.
@@ -74,8 +123,8 @@ final class PagePool: BrowserPageDelegate {
     @ObservationIgnored var lastFindText = ""
     /// Bumped by ⌘F while the bar is already open, to focus its field again.
     private(set) var findFocusRequest = 0
-    /// Load progress, 0 to 1, of the tabs that are loading.
-    private(set) var loadingProgress: [BrowserTab.ID: Double] = [:]
+    /// Load progress, 0 to 1, of the tabs that are loading (observed per tab via `TabIndicator`).
+    @ObservationIgnored private var loadingProgress: [BrowserTab.ID: Double] = [:]
     /// Zoom picked for each site, kept across launches.
     @ObservationIgnored private var siteZoom: [String: Double] =
         UserDefaults.standard.dictionary(forKey: "SiteZoom") as? [String: Double] ?? [:]
@@ -150,6 +199,10 @@ final class PagePool: BrowserPageDelegate {
     var supportsExtensions: Bool { engine.supportsExtensions }
 
     func extensions(for profile: Profile) -> [InstalledExtension] { engine.extensions(for: profile) }
+
+    func loadExtensions(for profile: Profile) async -> [InstalledExtension] {
+        await engine.loadExtensions(for: profile)
+    }
 
     /// A page for an extension's popup. It belongs to no tab: the caller closes it when the
     /// popup goes away, and links it opens become tabs.
@@ -302,6 +355,14 @@ final class PagePool: BrowserPageDelegate {
         mediaStartedAt[id] = nil
         unsupportedVideoTabs.remove(id)
         privatePages.remove(id)
+        if let ind = tabIndicators.removeValue(forKey: id) {
+            ind.loadingProgress = nil
+            ind.isLoading = false
+            ind.canGoBack = false
+            ind.canGoForward = false
+            ind.showsSpeaker = false
+            ind.isPlayingAudio = false
+        }
         tools.forget(id)
         credentialRequests.removeValue(forKey: id)?.respond(nil, nil)
         certificateWarnings.removeValue(forKey: id)?.respond(false)
@@ -377,13 +438,20 @@ final class PagePool: BrowserPageDelegate {
             if let candidate = loginCandidates[id], candidate.url != url { offerToSave(id) }
             if let candidate = autofillCandidates[id], candidate.url != url { offerToSaveAutofill(id) }
         }
+        let titleChanged = title != nil && liveTitles[id] != title
+        let urlChanged = url != nil && liveURLs[id] != url
         store?.updateTab(id, title: title, url: url)
         if let url { tools.page(id, didChangeURL: url) }
         if let title { liveTitles[id] = title }
         if let url { liveURLs[id] = url }
         recordHistory(for: id, title: title, url: url)
         applySiteZoom(page, tab: id, url: url)
-        revision += 1
+        if let ind = tabIndicators[id] {
+            let back = page.canGoBack, forward = page.canGoForward
+            if ind.canGoBack != back { ind.canGoBack = back }
+            if ind.canGoForward != forward { ind.canGoForward = forward }
+            if titleChanged || urlChanged { ind.navigationRevision += 1 }
+        }
         if let url, mediaEngine != nil, !mediaPages.contains(id), ProtectedMedia.needsSystemEngine(url, chosen: systemEngineSites) {
             // Not from inside the engine's own callback.
             Task { @MainActor in self.moveToMediaEngine(id, url: url) }
@@ -410,6 +478,14 @@ final class PagePool: BrowserPageDelegate {
         loadingProgress[id] = nil
         media[id] = nil
         calls[id] = nil
+        if let ind = tabIndicators[id] {
+            ind.loadingProgress = nil
+            ind.isLoading = false
+            ind.canGoBack = false
+            ind.canGoForward = false
+            ind.showsSpeaker = false
+            ind.isPlayingAudio = false
+        }
         engineSwitches += 1
     }
 
@@ -451,6 +527,12 @@ final class PagePool: BrowserPageDelegate {
         loadingProgress[id] = nil
         media[id] = nil
         calls[id] = nil
+        if let ind = tabIndicators[id] {
+            ind.loadingProgress = nil
+            ind.isLoading = false
+            ind.showsSpeaker = false
+            ind.isPlayingAudio = false
+        }
         if fullscreenTabID == id { fullscreenTabID = nil }
     }
 
@@ -460,13 +542,19 @@ final class PagePool: BrowserPageDelegate {
         guard let id = tabIDs[ObjectIdentifier(page)], let message = MediaMessage.parse(message) else { return }
         switch message {
         case .idle:
-            if media[id] != nil { media[id] = nil }
+            if media[id] != nil {
+                media[id] = nil
+                syncAudioIndicator(for: id)
+            }
         case .media(let state):
             if state.isPlaying, media[id]?.isPlaying != true {
                 mediaStartedAt[id] = .now
                 if quietMedia.contains(id) { quietMedia.remove(id) }
             }
-            if media[id] != state { media[id] = state }
+            if media[id] != state {
+                media[id] = state
+                syncAudioIndicator(for: id)
+            }
         case .unsupportedCodec:
             if mediaEngine != nil, !mediaPages.contains(id) { unsupportedVideoTabs.insert(id) }
         case .call(let state):
@@ -480,6 +568,7 @@ final class PagePool: BrowserPageDelegate {
     func toggleMuted(_ id: BrowserTab.ID) {
         let muted = !mutedTabs.contains(id)
         if muted { mutedTabs.insert(id) } else { mutedTabs.remove(id) }
+        syncAudioIndicator(for: id)
         pages[id]?.setTabMuted(muted)
     }
 
@@ -711,9 +800,15 @@ final class PagePool: BrowserPageDelegate {
         guard let id = tabIDs[ObjectIdentifier(page)] else { return }
         let wasLoading = loadingProgress[id] != nil
         if isLoading, crashedTabs[id] != nil { crashedTabs[id] = nil }
-        loadingProgress[id] = isLoading ? max(progress, loadingProgress[id] ?? 0) : nil
-        // Toolbar buttons only care about starting and stopping, not each progress step.
-        if wasLoading != isLoading { revision += 1 }
+        let nextProgress: Double? = isLoading ? max(progress, loadingProgress[id] ?? 0) : nil
+        loadingProgress[id] = nextProgress
+        if let ind = tabIndicators[id] {
+            if ind.loadingProgress != nextProgress { ind.loadingProgress = nextProgress }
+            if ind.isLoading != isLoading { ind.isLoading = isLoading }
+            let back = page.canGoBack, forward = page.canGoForward
+            if ind.canGoBack != back { ind.canGoBack = back }
+            if ind.canGoForward != forward { ind.canGoForward = forward }
+        }
         if wasLoading, !isLoading {
             tools.pageFinishedLoading(id)
             Perf.reach(.firstPageLoaded)

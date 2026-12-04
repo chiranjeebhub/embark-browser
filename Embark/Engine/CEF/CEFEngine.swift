@@ -10,29 +10,41 @@ final class CEFEngine: BrowserEngine {
         // Passkeys through macOS's passkey sheet, when Apple allows Embark to (see PasskeyBroker).
         if EMBCEFBrowser.passkeyScript == nil { EMBCEFBrowser.passkeyScript = PasskeyBroker.pageScript }
         let browser: EMBCEFBrowser
-        if profile.isPrivate == true {
+        let isPrivate = profile.isPrivate == true
+        if isPrivate {
             browser = EMBCEFBrowser(url: url, privateSessionID: profile.id.uuidString)
-            browser.documentScript = Self.mediaScript + "\n" + SwipeScript.source
+            browser.documentScript = Self.privateBaseScript
         } else {
             browser = EMBCEFBrowser(url: url, profileDirectory: directory(for: profile))
             // Notices sign-ins, for saved passwords. Private windows save none.
-            browser.documentScript = Self.mediaScript + "\n" + SwipeScript.source + "\n" + Self.loginScript
+            browser.documentScript = Self.standardBaseScript
             browser.loginMessagePrefix = LoginScript.consolePrefix
         }
         // Chromium says nothing about sound, so the page reports what it plays.
         browser.mediaMessagePrefix = MediaScript.consolePrefix
         browser.scriptResultPrefix = CEFPage.scriptResultPrefix
-        return CEFPage(browser: browser, url: url)
+        return CEFPage(browser: browser, url: url, isPrivate: isPrivate)
     }
 
     /// Sign-ins for saved passwords, and address and card forms for autofill.
     private static let loginScript = LoginScript.source(for: .console) + "\n" + AutofillScript.source(for: .console)
     private static let mediaScript = MediaScript.source(for: .console)
+    fileprivate static let privateBaseScript = mediaScript + "\n" + SwipeScript.source
+    fileprivate static let privateScriptWithAdHiding = privateBaseScript + "\n" + ContentBlocking.hideEmptyAdSlotsScript
+    fileprivate static let standardBaseScript = privateBaseScript + "\n" + loginScript
+    fileprivate static let standardScriptWithAdHiding = standardBaseScript + "\n" + ContentBlocking.hideEmptyAdSlotsScript
 
     var supportsExtensions: Bool { true }
 
     func extensions(for profile: Profile) -> [InstalledExtension] {
         ExtensionCatalog.extensions(inProfile: directory(for: profile))
+    }
+
+    func loadExtensions(for profile: Profile) async -> [InstalledExtension] {
+        let dir = directory(for: profile)
+        return await Task.detached(priority: .userInitiated) {
+            ExtensionCatalog.extensions(inProfile: dir)
+        }.value
     }
 
     func removeData(for profile: Profile) {
@@ -95,9 +107,10 @@ final class CEFEngine: BrowserEngine {
     /// Before Chromium starts: removes data queued by Clear Browsing Data, and with "Start
     /// every session signed out" every profile's cookies and site storage.
     static func clearDataBeforeLaunch() {
-        let files = FileManager.default
         let signsOut = UserDefaults.standard.bool(forKey: PreferenceKey.signsOutAtLaunch)
         let pending = pendingClears
+        guard signsOut || !pending.isEmpty else { return }
+        let files = FileManager.default
         let profiles = (try? files.contentsOfDirectory(at: cacheRoot, includingPropertiesForKeys: nil)) ?? []
         for directory in profiles where directory.lastPathComponent.hasPrefix("Profile-") {
             let id = String(directory.lastPathComponent.dropFirst("Profile-".count))
@@ -141,11 +154,14 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
 
     /// The scripts every page of this tab runs; the ad slot script is added per site.
     private let baseScript: String
+    private let scriptWithAdHiding: String
+    private var lastHidesAdSlots: Bool?
 
-    init(browser: EMBCEFBrowser, url: URL) {
+    init(browser: EMBCEFBrowser, url: URL, isPrivate: Bool = false) {
         self.browser = browser
         passkeys = PasskeyBroker(view: browser.view)
-        baseScript = browser.documentScript ?? ""
+        baseScript = isPrivate ? CEFEngine.privateBaseScript : CEFEngine.standardBaseScript
+        scriptWithAdHiding = isPrivate ? CEFEngine.privateScriptWithAdHiding : CEFEngine.standardScriptWithAdHiding
         super.init()
         browser.delegate = self
         updateDocumentScript(for: url)
@@ -154,7 +170,9 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     /// Hides empty ad slots on sites where ads are blocked (see ContentBlocking).
     private func updateDocumentScript(for url: URL?) {
         let hides = url?.host().map { ContentBlocker.shared.hidesAdSlots(on: $0) } ?? false
-        browser.documentScript = hides ? baseScript + "\n" + ContentBlocking.hideEmptyAdSlotsScript : baseScript
+        guard hides != lastHidesAdSlots else { return }
+        lastHidesAdSlots = hides
+        browser.documentScript = hides ? scriptWithAdHiding : baseScript
     }
 
     var view: NSView { browser.view }
