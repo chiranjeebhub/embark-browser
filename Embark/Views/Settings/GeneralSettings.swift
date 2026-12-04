@@ -9,6 +9,8 @@ struct GeneralSettings: View {
     @State private var defaultWatcher: Task<Void, Never>?
     @State private var showsImport = false
 
+    @AppStorage(PreferenceKey.preloadsPinnedTabs) private var preloadsPinnedTabs = true
+
     var body: some View {
         SettingsPage(pane: .general) {
             SettingsSection("Browser") {
@@ -52,6 +54,9 @@ struct GeneralSettings: View {
                     .pickerStyle(.menu)
                     .fixedSize()
                 }
+                SettingToggle("Load pinned tabs at launch",
+                              detail: "Favorites and tabs in folders load in the background, so they open instantly. Uses more memory; stops when your Mac is short of it.",
+                              isOn: $preloadsPinnedTabs)
             }
 
             SettingsSection("Links from other apps") {

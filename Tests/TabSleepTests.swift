@@ -44,4 +44,19 @@ struct TabSleepTests {
         unloaded.isUnloaded = true
         #expect(TabSleep.pagesToSleep(in: [space(tabs: [unloaded])], keeping: [], limits: .normal, now: now).isEmpty)
     }
+
+    @Test func preloadsPinnedPagesCurrentSpaceFirst() {
+        let pinnedA = tab(1, pinned: true), favoriteA = tab(1), todayA = tab(1)
+        var closedPinned = tab(1, pinned: true)
+        closedPinned.isUnloaded = true
+        var note = BrowserTab.newNote()
+        note.folderID = UUID()
+        let pinnedB = tab(1, pinned: true)
+        var a = space(tabs: [todayA, pinnedA, closedPinned, note], favorites: [favoriteA])
+        a.name = "A"
+        let b = space(tabs: [pinnedB])
+        let order = TabSleep.pagesToPreload(in: [b, a], selected: a.id, limit: 10).map(\.tab.id)
+        #expect(order == [favoriteA.id, pinnedA.id, pinnedB.id])
+        #expect(TabSleep.pagesToPreload(in: [b, a], selected: a.id, limit: 2).map(\.tab.id) == [favoriteA.id, pinnedA.id])
+    }
 }

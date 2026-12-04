@@ -143,6 +143,7 @@ struct BrowserWindow: View {
         .ignoresSafeArea(.container, edges: .top)
         .animation(.smooth(duration: 0.35), value: store.selectedSpaceID)
         .task { await sleepIdleTabs() }
+        .task { await pool.preloadPinnedPages(from: store) }
         .onChange(of: pool.memoryPressureEvents) {
             // macOS is short of memory: tabs sleep after a few minutes instead of half an hour.
             pool.sleepIdle(spaces: store.spaces, visible: visibleTabIDs, limits: pool.isMemoryCritical ? .critical : .pressure)

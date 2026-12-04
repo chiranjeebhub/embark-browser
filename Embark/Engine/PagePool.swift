@@ -389,6 +389,28 @@ final class PagePool: BrowserPageDelegate {
         }
     }
 
+    @ObservationIgnored private var didPreloadPinned = false
+
+    /// Loads pinned tabs and favorites in the background a few seconds after launch, so they're
+    /// ready the first time they're opened, as in Arc: the current space first, one at a time,
+    /// at most 30, stopping as soon as macOS is short of memory.
+    func preloadPinnedPages(from store: BrowserStore) async {
+        guard !didPreloadPinned, !store.isPrivate else { return }
+        didPreloadPinned = true
+        guard UserDefaults.standard.object(forKey: PreferenceKey.preloadsPinnedTabs) as? Bool ?? true else { return }
+        try? await Task.sleep(for: .seconds(3))
+        let pressureAtStart = memoryPressureEvents
+        for (tab, space) in TabSleep.pagesToPreload(in: store.spaces, selected: store.selectedSpaceID, limit: 30) {
+            guard !Task.isCancelled, memoryPressureEvents == pressureAtStart, !isMemoryCritical else { return }
+            // Still there, and not opened or closed meanwhile.
+            guard pages[tab.id] == nil, let current = store.spaces.first(where: { $0.id == space.id }),
+                  let live = current.pageTab(tab.id), live.isUnloaded != true,
+                  let profile = store.profile(for: current), profile.isPrivate != true else { continue }
+            _ = page(for: live, profile: profile)
+            try? await Task.sleep(for: .milliseconds(350))
+        }
+    }
+
     private func watchMemoryPressure() {
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         source.setEventHandler { [weak self, weak source] in

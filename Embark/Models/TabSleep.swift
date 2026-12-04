@@ -38,4 +38,19 @@ enum TabSleep {
         }
         return ids
     }
+
+    /// The pinned pages to load in the background after launch, the current space's first:
+    /// favorites opened before and tabs in folders, skipping notes and anything closed.
+    static func pagesToPreload(in spaces: [Space], selected: Space.ID?, limit: Int) -> [(tab: BrowserTab, space: Space)] {
+        let ordered = spaces.filter { $0.id == selected } + spaces.filter { $0.id != selected }
+        var result: [(tab: BrowserTab, space: Space)] = []
+        for space in ordered {
+            let pinned = space.favorites.compactMap(\.tab) + space.tabs.filter { $0.folderID != nil }
+            for tab in pinned where tab.isUnloaded != true && !tab.isNote {
+                guard result.count < limit else { return result }
+                result.append((tab, space))
+            }
+        }
+        return result
+    }
 }

@@ -114,6 +114,7 @@ enum SettingsSearch {
         Item(pane: .general, title: "Default browser", keywords: "links other apps make default"),
         Item(pane: .general, title: "Search engine", keywords: "google duckduckgo bing brave kagi ecosia perplexity command bar"),
         Item(pane: .general, title: "Archive tabs after", keywords: "auto archive close old tabs library clean up"),
+        Item(pane: .general, title: "Load pinned tabs at launch", keywords: "preload pinned favorites background startup keep alive memory"),
         Item(pane: .general, title: "Open links in Little windows", keywords: "little arc air traffic popup small window links other apps"),
         Item(pane: .general, title: "Import bookmarks", keywords: "chrome brave edge safari html favorites"),
         Item(pane: .appearance, title: "Sidebar position", keywords: "left right side layout"),

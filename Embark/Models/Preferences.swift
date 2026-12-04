@@ -5,6 +5,8 @@ import Foundation
 enum PreferenceKey {
     static let searchEngine = "searchEngine"
     static let archiveAfter = "archiveAfter"
+    /// Pinned tabs and favorites load in the background after launch. On unless turned off.
+    static let preloadsPinnedTabs = "preloadsPinnedTabs"
     static let sidebarSide = "sidebarSide"
     static let showsAddressPill = "showsAddressPill"
     /// The sidebar's width, set by dragging its edge.
