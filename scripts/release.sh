@@ -85,10 +85,10 @@ TOOLS="$ROOT/build/sparkle-tools/$SPARKLE_VERSION"
 
 mkdir -p "$OUT_DIR" "$TOOLS"
 
-if [ ! -x "$TOOLS/bin/sign_update" ]; then
-  echo "Downloading Sparkle $SPARKLE_VERSION signing tools..."
+if [ ! -x "$TOOLS/bin/sign_update" ] || [ ! -x "$TOOLS/bin/BinaryDelta" ]; then
+  echo "Downloading Sparkle $SPARKLE_VERSION signing and delta tools..."
   curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
-    | tar -xJ -C "$TOOLS" ./bin/sign_update
+    | tar -xJ -C "$TOOLS" ./bin/sign_update ./bin/BinaryDelta
 fi
 
 if command -v xcodegen >/dev/null 2>&1; then
@@ -154,6 +154,40 @@ if [ "$NOTARIZED" -eq 1 ]; then
   xcrun stapler staple "$DMG"
 fi
 
+# Delta updates: a patch from each of the last few releases to this one, so updating
+# downloads only what changed (usually a few MB) instead of the whole app. Sparkle picks the
+# one matching the installed build and falls back to the full zip otherwise.
+DELTA_COUNT="${DELTA_COUNT:-3}"
+DELTA_FILES=()
+DELTAS_XML=""
+DELTA_WORK="$(mktemp -d)"
+for OLD_TAG in $(gh release list --repo "$REPO" --limit 20 --json tagName -q '.[].tagName' | grep -v "^$TAG\$" | head -n "$DELTA_COUNT"); do
+  OLD_VERSION="${OLD_TAG#v}"
+  OLD_ZIP="$OUT_DIR/Kite-$OLD_VERSION.zip"
+  if [ ! -f "$OLD_ZIP" ]; then
+    gh release download "$OLD_TAG" --repo "$REPO" --pattern "Kite-$OLD_VERSION.zip" --dir "$DELTA_WORK" >/dev/null 2>&1 || continue
+    OLD_ZIP="$DELTA_WORK/Kite-$OLD_VERSION.zip"
+  fi
+  rm -rf "$DELTA_WORK/old"
+  mkdir -p "$DELTA_WORK/old"
+  ditto -x -k "$OLD_ZIP" "$DELTA_WORK/old" || continue
+  OLD_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$DELTA_WORK/old/Kite.app/Contents/Info.plist" 2>/dev/null || true)"
+  [ -n "$OLD_BUILD" ] && [ "$OLD_BUILD" != "$BUILD" ] || continue
+  DELTA="$OUT_DIR/Kite-$VERSION-from-$OLD_BUILD.delta"
+  rm -f "$DELTA"
+  echo "Making delta update from $OLD_VERSION (build $OLD_BUILD)..."
+  if "$TOOLS/bin/BinaryDelta" create "$DELTA_WORK/old/Kite.app" "$APP" "$DELTA" >/dev/null; then
+    DELTA_SIGNATURE="$("$TOOLS/bin/sign_update" --account "$ACCOUNT" "$DELTA")"
+    DELTA_URL="https://github.com/$REPO/releases/download/$TAG/$(basename "$DELTA")"
+    DELTAS_XML+="        <enclosure url=\"$DELTA_URL\" sparkle:version=\"$BUILD\" sparkle:shortVersionString=\"$VERSION\" sparkle:deltaFrom=\"$OLD_BUILD\" type=\"application/octet-stream\" $DELTA_SIGNATURE />"$'\n'
+    DELTA_FILES+=("$DELTA")
+    echo "  $(basename "$DELTA"): $(du -h "$DELTA" | cut -f1)"
+  else
+    echo "  Skipped: BinaryDelta failed for $OLD_VERSION."
+  fi
+done
+rm -rf "$DELTA_WORK"
+
 # Unregister and delete DerivedData so Spotlight never indexes a duplicate Kite.app.
 LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 "$LSREG" -u "$APP" 2>/dev/null || true
@@ -170,12 +204,12 @@ if [ -n "$NOTES" ]; then
   NOTES_HTML="<p>$ESCAPED_NOTES</p>"
 fi
 
-scripts/make-appcast.sh "$VERSION" "$BUILD" "$ZIP_URL" "$SIGNATURE" "$NOTES_HTML" > "$APPCAST"
+scripts/make-appcast.sh "$VERSION" "$BUILD" "$ZIP_URL" "$SIGNATURE" "$NOTES_HTML" "$DELTAS_XML" > "$APPCAST"
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   if [ "$REPLACE" -eq 1 ]; then
     echo "Replacing existing release ${TAG}..."
-    gh release upload "$TAG" "$DMG" "$ZIP" "$APPCAST" --repo "$REPO" --clobber
+    gh release upload "$TAG" "$DMG" "$ZIP" "$APPCAST" ${DELTA_FILES[@]+"${DELTA_FILES[@]}"} --repo "$REPO" --clobber
     if [ -n "$NOTES" ]; then
       gh release edit "$TAG" --repo "$REPO" --title "Kite $VERSION" --notes "$NOTES"
     fi
@@ -186,13 +220,13 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
 else
   echo "Publishing GitHub Release ${TAG}..."
   if [ -n "$NOTES" ]; then
-    gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" \
+    gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" ${DELTA_FILES[@]+"${DELTA_FILES[@]}"} \
       --repo "$REPO" \
       --target "$SHA" \
       --title "Kite $VERSION" \
       --notes "$NOTES"
   else
-    gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" \
+    gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" ${DELTA_FILES[@]+"${DELTA_FILES[@]}"} \
       --repo "$REPO" \
       --target "$SHA" \
       --title "Kite $VERSION" \
