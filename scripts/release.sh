@@ -140,6 +140,13 @@ echo "Packaging ${ZIP} and ${DMG}..."
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 scripts/make-dmg.sh "$APP" "$DMG"
 
+# Sign the disk image with the app's Developer ID so Gatekeeper accepts the DMG itself.
+DMG_IDENTITY="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=\(Developer ID Application: .*\)$/\1/p' | head -n 1)"
+if [ -n "$DMG_IDENTITY" ]; then
+  echo "Signing ${DMG} as \"$DMG_IDENTITY\"..."
+  codesign --force --sign "$DMG_IDENTITY" --timestamp "$DMG"
+fi
+
 if [ "$NOTARIZED" -eq 1 ]; then
   echo "Notarizing and stapling ${DMG}..."
   xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
