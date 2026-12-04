@@ -113,7 +113,7 @@ ZIP="$OUT_DIR/Kite-$VERSION.zip"
 DMG="$OUT_DIR/Kite-$VERSION.dmg"
 APPCAST="$OUT_DIR/appcast.xml"
 
-echo "Packaging $ZIP and $DMG…"
+echo "Packaging ${ZIP} and ${DMG}..."
 rm -f "$ZIP" "$DMG" "$APPCAST"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 scripts/make-dmg.sh "$APP" "$DMG"
@@ -138,7 +138,7 @@ scripts/make-appcast.sh "$VERSION" "$BUILD" "$ZIP_URL" "$SIGNATURE" "$NOTES_HTML
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   if [ "$REPLACE" -eq 1 ]; then
-    echo "Replacing existing release $TAG…"
+    echo "Replacing existing release ${TAG}..."
     gh release upload "$TAG" "$DMG" "$ZIP" "$APPCAST" --repo "$REPO" --clobber
     if [ -n "$NOTES" ]; then
       gh release edit "$TAG" --repo "$REPO" --title "Kite $VERSION" --notes "$NOTES"
@@ -148,7 +148,7 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
     exit 1
   fi
 else
-  echo "Publishing GitHub Release $TAG…"
+  echo "Publishing GitHub Release ${TAG}..."
   if [ -n "$NOTES" ]; then
     gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" \
       --repo "$REPO" \
