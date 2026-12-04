@@ -72,6 +72,9 @@ final class CloudSyncStore {
     @ObservationIgnored private var activeSync: Task<Void, Never>?
     @ObservationIgnored private var isApplyingRemote = false
     @ObservationIgnored private var baseline: CloudSync.Snapshot?
+    /// Sync Now was pressed: the next sync shows its progress.
+    @ObservationIgnored private var showsProgress = false
+    @ObservationIgnored private var lastSeenRemoteChange: Date?
     @ObservationIgnored private let baselineURL = BrowserStore.supportDirectory.appending(path: "sync-baseline.json")
 
     private init() {
@@ -103,9 +106,20 @@ final class CloudSyncStore {
         pendingPush?.cancel()
         pendingPush = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
-            self?.syncNow()
+            guard !Task.isCancelled, let self else { return }
+            // Most changes are to things that don't sync (which tab is open, when a tab was
+            // last seen): those don't sync at all.
+            if let library = self.library, let baseline = self.baseline,
+               CloudSync.capture(profiles: library.profiles, spaces: library.spaces, previous: baseline)
+                .hasSameContent(as: baseline) { return }
+            self.syncNow()
         }
+    }
+
+    /// Sync Now in Settings: the same merge, showing "Syncing…" while it runs.
+    func syncNowShowingProgress() {
+        showsProgress = true
+        syncNow()
     }
 
     /// Triggers an immediate two-way merge with iCloud.
@@ -320,12 +334,23 @@ final class CloudSyncStore {
         guard let q = query else { return }
         q.disableUpdates()
         defer { q.enableUpdates() }
+        var changed = false
         for item in q.results {
-            if let md = item as? NSMetadataItem, let url = md.value(forAttribute: NSMetadataItemURLKey) as? URL {
-                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
-            }
+            guard let md = item as? NSMetadataItem, let url = md.value(forAttribute: NSMetadataItemURLKey) as? URL else { continue }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            // iCloud reports every step of its own upload and download; only a file whose
+            // content changed since it was last read or written here is worth a sync.
+            let modified = md.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date
+            let downloaded = (md.value(forAttribute: NSMetadataUbiquitousItemDownloadingStatusKey) as? String)
+                != NSMetadataUbiquitousItemDownloadingStatusNotDownloaded
+            if downloaded, modified == nil || modified != lastSeenRemoteChange { changed = true }
         }
-        syncNow()
+        if changed { syncNow() }
+    }
+
+    /// When the sync file last changed as far as this Mac knows: by its own write, or by a read.
+    private func noteRemoteFileSeen(_ url: URL) {
+        lastSeenRemoteChange = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 
     // MARK: - Coordinated Two-Way Sync
@@ -333,8 +358,14 @@ final class CloudSyncStore {
     private func performSync() async {
         guard let docsURL = syncDirectoryURL, let library else { return }
         let remoteURL = docsURL.appending(path: CloudSync.fileName)
-        isSyncing = true
-        status = .syncing
+        // Background syncs happen quietly; only Sync Now (or the first sync) shows "Syncing…",
+        // so the status doesn't flicker every few seconds.
+        let visible = showsProgress || lastSyncedAt == nil
+        showsProgress = false
+        if visible {
+            isSyncing = true
+            status = .syncing
+        }
 
         let localSnapshot = CloudSync.capture(profiles: library.profiles, spaces: library.spaces, previous: baseline)
         let baselineURL = baselineURL
@@ -366,6 +397,7 @@ final class CloudSyncStore {
             let now = Date.now
             lastSyncedAt = now
             status = .synced(now)
+            noteRemoteFileSeen(remoteURL)
         case .failure(let error):
             NSLog("Kite: iCloud sync failed: \(error.localizedDescription)")
             status = .failed(error.localizedDescription)

@@ -28,14 +28,14 @@ struct SyncSettings: View {
                         Button("Choose Folder…") { sync.chooseSyncFolder() }
                             .buttonStyle(.glassProminent)
                     } else if sync.isEnabled {
-                        Button("Sync Now") { sync.syncNow() }
+                        Button("Sync Now") { sync.syncNowShowingProgress() }
                             .disabled(sync.isSyncing)
                     }
                 }
                 .padding(.vertical, 13)
 
                 SettingToggle("Sync with iCloud",
-                              detail: "Automatically sync your Spaces, Favorites, Folders, Bookmarks and Themes across Macs signed into your Apple Account.",
+                              detail: "Automatically sync your Spaces, Favorites, Folders, Bookmarks, Notes and Themes across Macs signed into your Apple Account.",
                               isOn: $sync.isEnabled)
             }
 
@@ -46,12 +46,14 @@ struct SyncSettings: View {
                            value: "\(favoriteCount) pinned")
                 summaryRow(symbol: "folder.fill", title: "Folders & Bookmarks",
                            value: "\(folderCount) \(folderCount == 1 ? "folder" : "folders"), \(bookmarkCount) \(bookmarkCount == 1 ? "bookmark" : "bookmarks")")
+                summaryRow(symbol: "note.text", title: "Notes",
+                           value: "\(noteCount) \(noteCount == 1 ? "note" : "notes")")
                 if sync.transport != .none {
                     summaryRow(symbol: "icloud", title: "Storage", value: sync.transport.label)
                 }
             }
 
-            Text("Open “Today” tabs, browsing history, cookies, and private windows stay private on this Mac.")
+            Text("Open “Today” tabs (other than notes), browsing history, cookies, and private windows stay private on this Mac.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -67,6 +69,10 @@ struct SyncSettings: View {
 
     private var favoriteCount: Int { publicSpaces.reduce(0) { $0 + $1.favorites.count } }
     private var folderCount: Int { publicSpaces.reduce(0) { $0 + $1.allFolders.count } }
+    private var noteCount: Int {
+        publicSpaces.reduce(0) { $0 + $1.tabs.filter(\.isNote).count }
+    }
+
     private var bookmarkCount: Int { publicSpaces.reduce(0) { $0 + $1.tabs.filter { $0.folderID != nil }.count } }
 
     private var statusSymbol: String {

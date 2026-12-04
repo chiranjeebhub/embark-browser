@@ -94,6 +94,32 @@ enum CloudSync {
         }
     }
 
+    /// A note in a space's Today list (notes in folders sync as folder tabs). Its last-used
+    /// time isn't synced: that changes on every glance and isn't the note's content.
+    struct SyncedNote: Codable, Equatable {
+        var id: BrowserTab.ID
+        var title: String
+        var text: String
+        var customTitle: String?
+        var isPinned: Bool?
+        var updatedAt: Date
+
+        init?(tab: BrowserTab, updatedAt: Date) {
+            guard tab.folderID == nil, let text = tab.note else { return nil }
+            id = tab.id
+            title = tab.title
+            self.text = text
+            customTitle = tab.customTitle
+            isPinned = tab.isPinnedNote
+            self.updatedAt = updatedAt
+        }
+
+        func matchesContent(_ other: BrowserTab) -> Bool {
+            id == other.id && title == other.title && text == other.note && customTitle == other.customTitle
+                && isPinned == other.isPinnedNote
+        }
+    }
+
     struct SyncedSpace: Codable, Equatable {
         var id: Space.ID
         var name: String
@@ -111,6 +137,10 @@ enum CloudSync {
         var deletedFavoriteIDs: [UUID: Date] = [:]
         var deletedFolderIDs: [UUID: Date] = [:]
         var deletedTabIDs: [UUID: Date] = [:]
+        /// Optional so sync files from versions before notes synced still load, and older
+        /// versions ignore them.
+        var notes: [SyncedNote]? = nil
+        var deletedNoteIDs: [UUID: Date]? = nil
 
         func matchesMetadata(_ other: Space) -> Bool {
             id == other.id && name == other.name && tint == other.tint
@@ -129,6 +159,14 @@ enum CloudSync {
 
         var favoriteCount: Int { spaces.reduce(0) { $0 + $1.favorites.count } }
         var bookmarkCount: Int { spaces.reduce(0) { $0 + $1.folderTabs.count } }
+        /// Notes anywhere: in Today lists, and in folders.
+        var noteCount: Int { spaces.reduce(0) { $0 + ($1.notes?.count ?? 0) + $1.folderTabs.filter { $0.note != nil }.count } }
+
+        /// The same content, whatever the time it was captured.
+        func hasSameContent(as other: Snapshot) -> Bool {
+            profiles == other.profiles && spaces == other.spaces
+                && deletedProfileIDs == other.deletedProfileIDs && deletedSpaceIDs == other.deletedSpaceIDs
+        }
     }
 
     // MARK: - Capture
@@ -207,12 +245,26 @@ enum CloudSync {
                 return SyncedTab(tab: tab, updatedAt: now)
             }
 
+            let prevNotes = Dictionary(uniqueKeysWithValues: (prev?.notes ?? []).map { ($0.id, $0) })
+            var deletedNotes = prune(prev?.deletedNoteIDs ?? [:], cutoff: cutoff)
+            let localNotes = space.tabs.filter { $0.folderID == nil && $0.isNote }
+            let currentNoteIDs = Set(localNotes.map(\.id))
+            for id in prevNotes.keys where !currentNoteIDs.contains(id) {
+                deletedNotes[id] = maxDate(deletedNotes[id], now)
+            }
+            for id in currentNoteIDs { deletedNotes.removeValue(forKey: id) }
+            let syncedNotes: [SyncedNote] = localNotes.compactMap { tab in
+                if let old = prevNotes[tab.id], old.matchesContent(tab) { return old }
+                return SyncedNote(tab: tab, updatedAt: now)
+            }
+
             return SyncedSpace(
                 id: space.id, name: space.name, tint: space.tint, theme: space.theme,
                 icon: space.icon, profileID: space.profileID, wallpaper: space.wallpaper,
                 updatedAt: metaUpdatedAt, favorites: syncedFavs, folders: syncedFolders,
                 folderTabs: syncedTabs, deletedFavoriteIDs: deletedFavs,
-                deletedFolderIDs: deletedFolders, deletedTabIDs: deletedTabs
+                deletedFolderIDs: deletedFolders, deletedTabIDs: deletedTabs,
+                notes: syncedNotes, deletedNoteIDs: deletedNotes
             )
         }
 
@@ -224,7 +276,8 @@ enum CloudSync {
                     max(s.updatedAt,
                         max(s.favorites.map(\.updatedAt).max() ?? .distantPast,
                             max(s.folders.map(\.updatedAt).max() ?? .distantPast,
-                                s.folderTabs.map(\.updatedAt).max() ?? .distantPast)))
+                                max(s.folderTabs.map(\.updatedAt).max() ?? .distantPast,
+                                    (s.notes ?? []).map(\.updatedAt).max() ?? .distantPast))))
                 }.max() ?? .distantPast
             )
         )
@@ -314,6 +367,10 @@ enum CloudSync {
         let tabs = mergeList(local: local.folderTabs, remote: remote.folderTabs, tombstones: deletedTabs, id: \.id, updatedAt: \.updatedAt)
             .filter { folderIDs.contains($0.folderID) }
 
+        let deletedNotes = mergeTombstones(local.deletedNoteIDs ?? [:], remote.deletedNoteIDs ?? [:])
+        let notes = mergeList(local: local.notes ?? [], remote: remote.notes ?? [], tombstones: deletedNotes,
+                              id: \.id, updatedAt: \.updatedAt)
+
         return SyncedSpace(
             id: winner.id,
             name: winner.name,
@@ -328,7 +385,9 @@ enum CloudSync {
             folderTabs: tabs,
             deletedFavoriteIDs: deletedFavs,
             deletedFolderIDs: deletedFolders,
-            deletedTabIDs: deletedTabs
+            deletedTabIDs: deletedTabs,
+            notes: notes,
+            deletedNoteIDs: deletedNotes
         )
     }
 
@@ -392,9 +451,33 @@ enum CloudSync {
                 return BrowserTab(id: st.id, title: st.title, url: st.url, folderID: st.folderID,
                                   isUnloaded: true, customTitle: st.customTitle, note: st.note)
             }
-            // Keep all local ephemeral loose tabs (Today section) untouched.
-            let looseTabs = (existing?.tabs ?? []).filter { $0.folderID == nil }
-            let nextTabs = syncedFolderTabs + looseTabs
+            // Today's notes come from the sync: edited and deleted ones follow it, ones written
+            // here that it hasn't seen yet stay, and new ones from another Mac go on top. Other
+            // loose tabs (Today) are this Mac's own and stay as they are.
+            let syncedNotes = Dictionary(uniqueKeysWithValues: (synced.notes ?? []).map { ($0.id, $0) })
+            let deletedNotes = synced.deletedNoteIDs ?? [:]
+            var looseTabs: [BrowserTab] = []
+            for tab in (existing?.tabs ?? []) where tab.folderID == nil {
+                guard tab.isNote else { looseTabs.append(tab); continue }
+                if let note = syncedNotes[tab.id] {
+                    var tab = tab
+                    tab.title = note.title
+                    tab.note = note.text
+                    tab.customTitle = note.customTitle
+                    tab.isPinnedNote = note.isPinned
+                    looseTabs.append(tab)
+                } else if deletedNotes[tab.id] == nil {
+                    looseTabs.append(tab)
+                }
+            }
+            let localIDs = Set((existing?.tabs ?? []).map(\.id))
+            let arriving = (synced.notes ?? []).filter { !localIDs.contains($0.id) }.map { note in
+                var tab = BrowserTab(id: note.id, title: note.title, url: Note.url, customTitle: note.customTitle, note: note.text)
+                tab.lastActive = note.updatedAt
+                tab.isPinnedNote = note.isPinned
+                return tab
+            }
+            let nextTabs = syncedFolderTabs + arriving + looseTabs
 
             var space = existing ?? Space(id: synced.id, name: synced.name, profileID: synced.profileID)
             space.name = synced.name
@@ -420,7 +503,8 @@ enum CloudSync {
         let favMax = space.favorites.map(\.updatedAt).max() ?? .distantPast
         let folderMax = space.folders.map(\.updatedAt).max() ?? .distantPast
         let tabMax = space.folderTabs.map(\.updatedAt).max() ?? .distantPast
-        return max(space.updatedAt, max(favMax, max(folderMax, tabMax)))
+        let noteMax = (space.notes ?? []).map(\.updatedAt).max() ?? .distantPast
+        return max(space.updatedAt, max(favMax, max(folderMax, max(tabMax, noteMax))))
     }
 
     private static func mergeList<T>(
