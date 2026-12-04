@@ -20,9 +20,9 @@ final class AutofillStore {
     @ObservationIgnored private var addressesByProfile: [Profile.ID: [AutofillAddress]] = [:]
     @ObservationIgnored private var cardsByProfile: [Profile.ID: [AutofillCard]] = [:]
 
-    private static let service = "Embark Autofill"
-    private static let addressPrefix = "address:"
-    private static let cardPrefix = "card:"
+    private nonisolated static let service = "Embark Autofill"
+    private nonisolated static let addressPrefix = "address:"
+    private nonisolated static let cardPrefix = "card:"
 
     var offersToSaveAddresses: Bool {
         UserDefaults.standard.object(forKey: PreferenceKey.offersToSaveAddresses) as? Bool ?? true
@@ -38,8 +38,23 @@ final class AutofillStore {
         reload()
     }
 
+    /// Reads Keychain autofill metadata off the main thread shortly after launch so the first
+    /// form never stalls on synchronous Keychain IPC.
+    func preload() {
+        guard !loaded else { return }
+        Task { [weak self] in
+            let loadedData = await Task.detached(priority: .utility) { Self.fetchFromKeychain() }.value
+            guard let self, !self.loaded else { return }
+            self.apply(addresses: loadedData.addresses, cards: loadedData.cards)
+        }
+    }
+
     func reload() {
-        loaded = true
+        let fetched = Self.fetchFromKeychain()
+        apply(addresses: fetched.addresses, cards: fetched.cards)
+    }
+
+    private nonisolated static func fetchFromKeychain() -> (addresses: [AutofillAddress], cards: [AutofillCard]) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
@@ -48,13 +63,7 @@ final class AutofillStore {
         ]
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let items = result as? [[String: Any]] else {
-            addresses = []
-            cards = []
-            addressesByProfile = [:]
-            cardsByProfile = [:]
-            return
-        }
+              let items = result as? [[String: Any]] else { return ([], []) }
         var addresses: [AutofillAddress] = []
         var cards: [AutofillCard] = []
         let decoder = JSONDecoder()
@@ -69,6 +78,11 @@ final class AutofillStore {
         }
         let sortedAddresses = addresses.sorted { $0.summary.localizedCaseInsensitiveCompare($1.summary) == .orderedAscending }
         let sortedCards = cards.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        return (sortedAddresses, sortedCards)
+    }
+
+    private func apply(addresses sortedAddresses: [AutofillAddress], cards sortedCards: [AutofillCard]) {
+        loaded = true
         var addrIndex: [Profile.ID: [AutofillAddress]] = [:]
         for address in sortedAddresses { addrIndex[address.profileID, default: []].append(address) }
         var cardIndex: [Profile.ID: [AutofillCard]] = [:]

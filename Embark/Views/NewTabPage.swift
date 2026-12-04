@@ -23,20 +23,20 @@ struct NewTabPage: View {
                     header(space: space)
                         .reveal(appeared, delay: 0)
                     searchField
-                        .reveal(appeared, delay: 0.05)
+                        .reveal(appeared, delay: 0.015)
                     if let space, !space.favorites.isEmpty {
                         TileRows(items: space.favorites.map { .favorite($0) })
-                            .reveal(appeared, delay: 0.1)
+                            .reveal(appeared, delay: 0.03)
                     } else if !topSites.isEmpty {
                         section("Most visited") { TileRows(items: topSites.map { .site($0) }) }
-                            .reveal(appeared, delay: 0.1)
+                            .reveal(appeared, delay: 0.03)
                     }
                     if !recent.isEmpty {
                         section("Jump back in") { RecentGrid(entries: recent) }
-                            .reveal(appeared, delay: 0.15)
+                            .reveal(appeared, delay: 0.045)
                     }
                     actions(space: space)
-                        .reveal(appeared, delay: 0.2)
+                        .reveal(appeared, delay: 0.06)
                 }
                 .frame(maxWidth: 660)
                 .padding(.horizontal, 32)
@@ -69,11 +69,15 @@ struct NewTabPage: View {
         .focused($focused)
         .onKeyPress(phases: .down, action: startTyping)
         .onAppear {
-            focused = true
-            withAnimation(.smooth(duration: 0.5)) { appeared = true }
+            if !store.showsWelcome { focused = true }
+            loadSuggestions(space)
+            withAnimation(.easeOut(duration: 0.15)) { appeared = true }
         }
-        .onChange(of: store.isCommandBarOpen) { _, open in if !open { focused = true } }
-        .task(id: Suggestions.Key(space: space, historyCount: pool.history.entries.count)) { loadSuggestions(space) }
+        .onChange(of: store.showsWelcome) { _, showing in if !showing { focused = true } }
+        .onChange(of: store.isCommandBarOpen) { _, open in if !open, !store.showsWelcome { focused = true } }
+        .onChange(of: Suggestions.Key(space: space, historyCount: pool.history.entries.count)) {
+            loadSuggestions(space)
+        }
     }
 
     // MARK: Header
@@ -143,7 +147,7 @@ struct NewTabPage: View {
 
     /// The first key typed on the page opens the command bar with it.
     private func startTyping(_ press: KeyPress) -> KeyPress.Result {
-        guard !store.isCommandBarOpen,
+        guard !store.showsWelcome, !store.isCommandBarOpen,
               press.modifiers.isDisjoint(with: [.command, .control, .option]),
               let character = press.characters.first,
               character.isLetter || character.isNumber || character.isPunctuation || character.isSymbol

@@ -121,6 +121,41 @@ struct SettingsTests {
         #expect(root.bookmarkCount == 3)
     }
 
+    @Test func arcBookmarks() throws {
+        let json = """
+        {"sidebar": {"containers": [
+          {"global": {}},
+          {
+            "topAppsContainerIDs": [{"default": true}, "top-root"],
+            "spaces": ["s1", {"id": "s1", "title": "Work", "containerIDs": ["pinned", "p1", "unpinned", "u1"]}],
+            "items": [
+              "top-root", {"id": "top-root", "childrenIds": ["fav1", "fav2"], "data": {"itemContainer": {}}},
+              "fav1", {"id": "fav1", "title": "Mail", "data": {"tab": {"savedTitle": "Gmail", "savedURL": "https://mail.google.com"}}},
+              "fav2", {"id": "fav2", "data": {"tab": {"savedTitle": "Duplicate", "savedURL": "https://mail.google.com"}}},
+              "p1", {"id": "p1", "childrenIds": ["f1", "t2"], "data": {"itemContainer": {}}},
+              "f1", {"id": "f1", "title": "Docs", "childrenIds": ["t1"], "data": {"list": {}}},
+              "t1", {"id": "t1", "data": {"tab": {"savedTitle": "Swift", "savedURL": "https://swift.org"}}},
+              "t2", {"id": "t2", "title": "GitHub", "data": {"tab": {"savedTitle": "GitHub", "savedURL": "https://github.com"}}}
+            ]
+          }
+        ]}}
+        """
+        let root = try BookmarkImport.arc(Data(json.utf8))
+        #expect(root.name == "Arc")
+        #expect(root.folders.map(\.name) == ["Favorites", "Work"])
+        #expect(root.folders[0].bookmarks.map(\.title) == ["Mail"])
+        #expect(root.folders[1].bookmarks.map(\.title) == ["GitHub"])
+        #expect(root.folders[1].folders.map(\.name) == ["Docs"])
+        #expect(root.folders[1].folders[0].bookmarks.map(\.title) == ["Swift"])
+        #expect(root.bookmarkCount == 3)
+
+        let autoDetected = try BookmarkImport.anyFile(Data(json.utf8))
+        #expect(autoDetected.bookmarkCount == 3)
+        #expect(BookmarkImport.isPermissionError(NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileReadNoPermission.rawValue)))
+        #expect(BookmarkImport.isPermissionError(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))))
+        #expect(!BookmarkImport.isPermissionError(NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileReadNoSuchFile.rawValue)))
+    }
+
     @Test func importAddsCollapsedFoldersOfUnloadedTabs() throws {
         // Five levels deep: the fifth level's bookmarks go into the fourth.
         var deepest = ImportedFolder(name: "L5", bookmarks: [ImportedBookmark(title: "deep", url: URL(string: "https://deep.example")!)])

@@ -11,7 +11,7 @@ enum Wallpaper: String, Codable, CaseIterable, Identifiable {
     /// Just the theme's gradient.
     case none
 
-    static let `default` = Wallpaper.waves
+    static let `default` = Wallpaper.none
 
     var id: String { rawValue }
 

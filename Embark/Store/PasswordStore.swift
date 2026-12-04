@@ -24,7 +24,8 @@ final class PasswordStore {
     }
 
     /// Marks Embark's items, so other apps' passwords never show up here.
-    private static let creator = NSNumber(value: 0x454D_424B as UInt32)  // 'EMBK'
+    private nonisolated static let creatorCode: UInt32 = 0x454D_424B  // 'EMBK'
+    private nonisolated static var creator: NSNumber { NSNumber(value: creatorCode) }
 
     private func loadIfNeeded() {
         guard !loaded else { return }
@@ -32,8 +33,22 @@ final class PasswordStore {
         reload()
     }
 
+    /// Reads Keychain login metadata off the main thread shortly after launch so the first
+    /// login form never stalls on synchronous Keychain IPC.
+    func preload() {
+        guard !loaded else { return }
+        Task { [weak self] in
+            let sorted = await Task.detached(priority: .utility) { Self.fetchFromKeychain() }.value
+            guard let self, !self.loaded else { return }
+            self.apply(sorted)
+        }
+    }
+
     func reload() {
-        loaded = true
+        apply(Self.fetchFromKeychain())
+    }
+
+    private nonisolated static func fetchFromKeychain() -> [SavedLogin] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassInternetPassword,
             kSecAttrCreator as String: Self.creator,
@@ -42,19 +57,18 @@ final class PasswordStore {
         ]
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let items = result as? [[String: Any]] else {
-            logins = []
-            loginsByProfile = [:]
-            loginsByHostProfile = [:]
-            return
-        }
-        let sorted = items.compactMap { item -> SavedLogin? in
+              let items = result as? [[String: Any]] else { return [] }
+        return items.compactMap { item -> SavedLogin? in
             guard let host = item[kSecAttrServer as String] as? String,
                   let domain = item[kSecAttrSecurityDomain as String] as? String,
                   let profileID = UUID(uuidString: domain) else { return nil }
             return SavedLogin(host: host, username: item[kSecAttrAccount as String] as? String ?? "", profileID: profileID)
         }
         .sorted { ($0.host, $0.username) < ($1.host, $1.username) }
+    }
+
+    private func apply(_ sorted: [SavedLogin]) {
+        loaded = true
         var byProfile: [Profile.ID: [SavedLogin]] = [:]
         var byHostProfile: [HostProfileKey: [SavedLogin]] = [:]
         for login in sorted {

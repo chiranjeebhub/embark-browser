@@ -11,7 +11,9 @@ struct WelcomeView: View {
     /// Going forward slides in from the right, going back from the left.
     @State private var forward = true
     @State private var isDefault = false
+    @State private var defaultWatcher: Task<Void, Never>?
     @State private var showsImport = false
+    @State private var importedCount = 0
     @State private var appeared = false
     /// The tour stop picked by hand; until then the tour moves on by itself.
     @State private var pickedStop: Int?
@@ -21,9 +23,6 @@ struct WelcomeView: View {
         ZStack {
             WelcomeBackdrop(isAnimated: !reduceMotion)
                 .ignoresSafeArea()
-                // Clicks don't fall through to the browser behind.
-                .contentShape(.rect)
-                .onTapGesture {}
             Group {
                 switch step {
                 case .hello: hello
@@ -36,17 +35,26 @@ struct WelcomeView: View {
                 insertion: .opacity.combined(with: .offset(x: forward ? 40 : -40)),
                 removal: .opacity.combined(with: .offset(x: forward ? -40 : 40))))
             .padding(.horizontal, 56)
-            .padding(.vertical, 48)
+            .padding(.vertical, 40)
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $showsImport) { ImportSheet() }
         .onAppear {
             checkDefault()
             withAnimation(.spring(duration: 0.9, bounce: 0.3).delay(0.15)) { appeared = true }
         }
+        .onDisappear { defaultWatcher?.cancel(); defaultWatcher = nil }
+        .onChange(of: step) { _, next in
+            if next == .defaultBrowser { checkDefault() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in checkDefault() }
-        .onExitCommand(perform: finish)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in checkDefault() }
+        .onExitCommand { if !showsImport { finish() } }
+        .sheet(isPresented: $showsImport) {
+            ImportSheet { count in
+                withAnimation(.snappy(duration: 0.25)) { importedCount += count }
+            }
+        }
     }
 
     // MARK: Hello and send-off
@@ -100,7 +108,7 @@ struct WelcomeView: View {
 
     private var page: some View {
         HStack(spacing: 48) {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: step == .look ? 14 : 18) {
                 if let position = step.position {
                     Text("\(position.index) of \(position.count)")
                         .font(.system(size: 12, weight: .semibold)).monospacedDigit()
@@ -130,7 +138,7 @@ struct WelcomeView: View {
                 }
             }
             .frame(width: 360, alignment: .leading)
-            .frame(maxHeight: 430)
+            .frame(minHeight: 430, maxHeight: 520)
 
             preview
                 .frame(maxWidth: 460, maxHeight: 340)
@@ -143,13 +151,26 @@ struct WelcomeView: View {
     @ViewBuilder private var controls: some View {
         switch step {
         case .bringOver:
-            actionRow(symbol: "bookmark.fill", title: "Import bookmarks", detail: "Chrome, Brave, Edge, Safari or a file") {
-                Button("Import…") { showsImport = true }
+            actionRow(symbol: "bookmark.fill",
+                      title: "Import bookmarks",
+                      detail: importedCount > 0 ? "Imported \(importedCount) bookmarks" : "Arc, Chrome, Brave, Edge, Safari or a file") {
+                if importedCount > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color(red: 0.45, green: 0.95, blue: 0.6))
+                        Button("More…") { showsImport = true }
+                    }
+                } else {
+                    Button("Import…") { showsImport = true }
+                }
             }
         case .defaultBrowser:
             actionRow(symbol: "globe", title: "Default browser", detail: isDefault ? "Links open in Kite" : "Not set yet") {
                 if isDefault {
-                    Label("Done", systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
+                    Label("Default", systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.45, green: 0.95, blue: 0.6))
                 } else {
                     Button("Make Default", action: makeDefault)
                 }
@@ -158,7 +179,7 @@ struct WelcomeView: View {
             if let space = store.selectedSpace {
                 ThemePicker(theme: Binding(get: { store.selectedSpace?.resolvedTheme ?? space.resolvedTheme },
                                            set: { theme in store.updateSpace(space.id) { $0.theme = theme } }),
-                            padHeight: 120)
+                            padHeight: 108)
                     .padding(12)
                     .background(.ultraThinMaterial, in: .rect(cornerRadius: 18, style: .continuous))
                     .foregroundStyle(.primary)
@@ -190,7 +211,7 @@ struct WelcomeView: View {
                     .animation(.snappy(duration: 0.35), value: part)
             }
         case .bringOver:
-            MiniBrowser(theme: theme, highlight: .sidebar, badge: "bookmark.fill")
+            MiniBrowser(theme: theme, highlight: .sidebar, badge: importedCount > 0 ? "checkmark" : "bookmark.fill")
         case .defaultBrowser:
             MiniBrowser(theme: theme, highlight: nil, badge: isDefault ? "checkmark" : "link")
         default:
@@ -284,17 +305,59 @@ struct WelcomeView: View {
     }
 
     private func checkDefault() {
-        let handler = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
-        isDefault = handler?.resolvingSymlinksInPath().path == Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        let current = DefaultBrowser.isDefault
+        if isDefault != current {
+            withAnimation(.snappy(duration: 0.25)) { isDefault = current }
+        }
     }
 
     /// macOS asks the user to confirm, once for both schemes.
     private func makeDefault() {
-        Task {
-            for scheme in ["http", "https"] {
-                try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: scheme)
+        defaultWatcher?.cancel()
+        defaultWatcher = DefaultBrowser.requestAndWatch { current in
+            if isDefault != current {
+                withAnimation(.snappy(duration: 0.25)) { isDefault = current }
             }
-            checkDefault()
+        }
+    }
+}
+
+/// Checks and requests default web-browser status across macOS's out-of-process confirmation sheet.
+@MainActor
+enum DefaultBrowser {
+    static var isDefault: Bool {
+        guard let handler = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) else {
+            return false
+        }
+        let handlerPath = handler.resolvingSymlinksInPath().standardizedFileURL.path
+        let selfPath = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL.path
+        if handlerPath == selfPath { return true }
+        if let id = Bundle.main.bundleIdentifier, Bundle(url: handler)?.bundleIdentifier == id {
+            return true
+        }
+        return false
+    }
+
+    static func requestAndWatch(onChange: @escaping @MainActor (Bool) -> Void) -> Task<Void, Never> {
+        Task { @MainActor in
+            // Setting "http" shows macOS's single default-browser prompt and updates both http and https.
+            try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "http")
+            if isDefault {
+                onChange(true)
+                return
+            }
+            // CoreServicesUIAgent returns before the user clicks "Use Kite" and often doesn't
+            // re-activate the app afterwards, so poll briefly until LaunchServices updates.
+            for _ in 0..<120 {
+                guard !Task.isCancelled else { return }
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                if isDefault {
+                    onChange(true)
+                    return
+                }
+            }
+            onChange(isDefault)
         }
     }
 }

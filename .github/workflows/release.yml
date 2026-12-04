@@ -51,6 +51,7 @@ jobs:
       - name: Version
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${INPUT_VERSION:-$GITHUB_REF_NAME}"
           VERSION="${VERSION#v}"
@@ -59,19 +60,28 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ALREADY_PUBLISHED=true" >> "$GITHUB_ENV"
+            echo "Release v$VERSION is already published; skipping duplicate CI build."
+          else
+            echo "ALREADY_PUBLISHED=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Download and build CEF
+        if: env.ALREADY_PUBLISHED != 'true'
         run: |
           set -o pipefail
           command -v cmake >/dev/null || brew install cmake
           scripts/fetch-cef.sh 2>&1 | tail -5
 
       - name: Generate Xcode project
+        if: env.ALREADY_PUBLISHED != 'true'
         run: |
           brew install xcodegen
           xcodegen generate
 
       - name: Build
+        if: env.ALREADY_PUBLISHED != 'true'
         run: |
           set -o pipefail
           xcodebuild \
@@ -88,12 +98,14 @@ jobs:
           echo "APP=build/DerivedData/Build/Products/Release-chromium/Kite.app" >> "$GITHUB_ENV"
 
       - name: Sign
+        if: env.ALREADY_PUBLISHED != 'true'
         env:
           EMBARK_SIGNING_P12: ${{ secrets.EMBARK_SIGNING_P12 }}
           EMBARK_SIGNING_P12_PASSWORD: ${{ secrets.EMBARK_SIGNING_P12_PASSWORD }}
         run: scripts/sign-local.sh "$APP"
 
       - name: Package
+        if: env.ALREADY_PUBLISHED != 'true'
         run: |
           ZIP="Kite-$VERSION.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
@@ -104,6 +116,7 @@ jobs:
           echo "DMG=$DMG" >> "$GITHUB_ENV"
 
       - name: Sign update and write appcast
+        if: env.ALREADY_PUBLISHED != 'true'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
@@ -120,6 +133,7 @@ jobs:
           cat appcast.xml
 
       - name: Publish release
+        if: env.ALREADY_PUBLISHED != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -30,11 +30,11 @@ struct TabSwitcherView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.snappy(duration: 0.16), value: switcher.index)
-        .animation(.snappy(duration: 0.18), value: isShown)
+        .animation(.easeOut(duration: 0.09), value: switcher.index)
+        .animation(.easeOut(duration: 0.10), value: isShown)
         .task {
             // Held long enough to choose: show the tiles.
-            try? await Task.sleep(for: .milliseconds(140))
+            try? await Task.sleep(for: .milliseconds(85))
             isShown = true
         }
     }

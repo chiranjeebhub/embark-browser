@@ -93,6 +93,7 @@ void (^gAllBrowsersClosed)(void) = nil;
 // No longer than this between pumps, in case CEF doesn't ask (cefclient uses the same).
 constexpr int64_t kMaxPumpDelayMs = 1000 / 30;
 NSTimer *gPumpTimer = nil;
+CFAbsoluteTime gNextPumpFireTime = 0;
 bool gPumping = false;
 bool gPumpReentered = false;
 bool gPumpStopped = false;
@@ -119,11 +120,13 @@ void Pump() {
 void ArmPumpTimer(int64_t delayMs) {
     if (gPumpStopped) return;
     NSTimeInterval delay = MIN(delayMs, kMaxPumpDelayMs) / 1000.0;
-    NSDate *fireDate = [NSDate dateWithTimeIntervalSinceNow:delay];
-    if (gPumpTimer && [gPumpTimer.fireDate compare:fireDate] != NSOrderedDescending) return;
+    CFAbsoluteTime target = CFAbsoluteTimeGetCurrent() + delay;
+    if (gPumpTimer && gNextPumpFireTime <= target) return;
     [gPumpTimer invalidate];
+    gNextPumpFireTime = target;
     gPumpTimer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *) {
         gPumpTimer = nil;
+        gNextPumpFireTime = 0;
         Pump();
     }];
     // Common modes, so pages keep running while a window is resized or a menu is open.
@@ -138,6 +141,7 @@ void SchedulePump(int64_t delayMs) {
             gImmediatePumpQueued = false;
             [gPumpTimer invalidate];
             gPumpTimer = nil;
+            gNextPumpFireTime = 0;
             Pump();
         });
     } else if (NSThread.isMainThread) {
@@ -150,6 +154,23 @@ void SchedulePump(int64_t delayMs) {
 class EmbarkApp : public CefApp, public CefBrowserProcessHandler {
 public:
     CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
+
+    void OnBeforeCommandLineProcessing(const CefString &process_type,
+                                       CefRefPtr<CefCommandLine> command_line) override {
+        if (process_type.empty()) {
+            // Skip Chromium background subsystems Kite doesn't use and enable GPU rasterization.
+            command_line->AppendSwitch("disable-background-networking");
+            command_line->AppendSwitch("disable-component-update");
+            command_line->AppendSwitch("disable-domain-reliability");
+            command_line->AppendSwitch("disable-sync");
+            command_line->AppendSwitch("disable-default-apps");
+            command_line->AppendSwitch("no-pings");
+            command_line->AppendSwitch("no-first-run");
+            command_line->AppendSwitch("no-default-browser-check");
+            command_line->AppendSwitch("enable-gpu-rasterization");
+            command_line->AppendSwitch("enable-zero-copy");
+        }
+    }
 
     void OnScheduleMessagePumpWork(int64_t delayMs) override { SchedulePump(delayMs); }
 
@@ -169,6 +190,7 @@ private:
     CefMainArgs args(0, nullptr);
     CefSettings settings;
     settings.external_message_pump = true;
+    settings.log_severity = LOGSEVERITY_DISABLE;
     // Helper processes run in Chromium's sandbox (HelperMain.mm sets it up), as in Chrome.
     settings.no_sandbox = false;
     CefString(&settings.root_cache_path) = cacheRoot.path.UTF8String;

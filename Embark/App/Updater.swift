@@ -26,6 +26,8 @@ final class AppUpdater: NSObject {
     private(set) var status = Status.idle
     private(set) var isChecking = false
     private(set) var lastCheck: Date?
+    /// Hides the in-sidebar update pill for the current version until a newer one arrives.
+    private(set) var dismissedVersion: String?
 
     var checksAutomatically = false {
         didSet { controller?.updater.automaticallyChecksForUpdates = checksAutomatically }
@@ -73,20 +75,36 @@ final class AppUpdater: NSObject {
 
     var canCheck: Bool { controller?.updater.canCheckForUpdates ?? false }
 
-    /// Embark ▸ Check for Updates…, with Sparkle's window showing the result.
+    /// Kite ▸ Check for Updates…, with Sparkle's window showing the result.
     func checkForUpdates() {
+        start()
         controller?.checkForUpdates(nil)
     }
 
-    /// Quits, installs the downloaded update and opens Embark again.
+    /// Quits, installs the downloaded update and opens Kite again.
     func installNow() {
         installNowHandler?()
+    }
+
+    func dismissBanner(for version: String) {
+        dismissedVersion = version
+    }
+
+    var shouldShowBanner: Bool {
+        switch status {
+        case .ready(let version), .found(let version):
+            return dismissedVersion != version
+        case .idle, .upToDate, .failed:
+            return false
+        }
     }
 }
 
 extension AppUpdater: @preconcurrency SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        status = .found(version: item.displayVersionString)
+        let version = item.displayVersionString
+        if dismissedVersion != version { dismissedVersion = nil }
+        status = .found(version: version)
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
@@ -101,10 +119,12 @@ extension AppUpdater: @preconcurrency SPUUpdaterDelegate {
         status = .failed(error.localizedDescription)
     }
 
-    /// A downloaded update waits for quit. Keeping the handler lets Settings offer to restart now.
+    /// A downloaded update waits for quit. Keeping the handler lets Settings and the sidebar offer to restart now.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-        status = .ready(version: item.displayVersionString)
+        let version = item.displayVersionString
+        if dismissedVersion != version { dismissedVersion = nil }
+        status = .ready(version: version)
         installNowHandler = immediateInstallHandler
         return true
     }

@@ -99,20 +99,9 @@ final class BrowserLibrary {
         let personal = Profile(name: "Personal", tint: .purple)
         let work = Profile(name: "Work", tint: .blue)
         profiles = [personal, work]
-        func fav(_ title: String, _ url: String) -> Favorite { Favorite(title: title, url: URL(string: url)!) }
         spaces = [
-            Space(name: "Personal", theme: ThemePreset.suggestions[2].theme, icon: SpaceIcon.pack("house"), profileID: personal.id, favorites: [
-                fav("Gmail", "https://mail.google.com"),
-                fav("YouTube", "https://www.youtube.com"),
-                fav("WhatsApp", "https://web.whatsapp.com"),
-                fav("Maps", "https://maps.google.com"),
-            ]),
-            Space(name: "Work", theme: ThemePreset.suggestions[0].theme, icon: SpaceIcon.pack("briefcase"), profileID: work.id, favorites: [
-                fav("Gmail", "https://mail.google.com"),
-                fav("Calendar", "https://calendar.google.com"),
-                fav("Slack", "https://app.slack.com"),
-                fav("GitHub", "https://github.com"),
-            ]),
+            Space(name: "Personal", theme: ThemePreset.suggestions[2].theme, icon: SpaceIcon.pack("house"), profileID: personal.id),
+            Space(name: "Work", theme: ThemePreset.suggestions[0].theme, icon: SpaceIcon.pack("briefcase"), profileID: work.id),
         ]
         lastSelectedSpaceID = spaces.first?.id
         isLoading = false

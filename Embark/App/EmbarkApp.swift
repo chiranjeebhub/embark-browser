@@ -103,11 +103,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let space = library.spaces.first(where: { $0.id == library.lastSelectedSpaceID }) ?? library.spaces.first {
             FaviconCache.shared.preload(urls: space.favorites.map(\.url) + space.tabs.prefix(30).map(\.url))
         }
-        AppUpdater.shared.start()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Perf.reach(.appReady)
+        // Defer Sparkle startup off the launch critical path; it starts on demand if opened sooner.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            MainActor.assumeIsolated { AppUpdater.shared.start() }
+        }
         // A link that launched Embark waits for a browser window, and SwiftUI opens none when
         // the launch comes with a link. Open it right away the way File ▸ New Window does,
         // rather than after the half-second check below (which made link launches ~0.5 s slower).

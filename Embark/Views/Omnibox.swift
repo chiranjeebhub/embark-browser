@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One line of the ⌘T bar or of the sidebar address field's suggestions.
-enum OmniboxResult: Identifiable {
+enum OmniboxResult: Identifiable, Equatable {
     case tab(BrowserTab), favorite(Favorite), history(HistoryEntry), action(BrowserAction), go(URL), search(String), suggestion(String)
 
     var id: String {
@@ -41,6 +41,12 @@ enum Omnibox {
         static let addressField = Sources(actions: false, tabLimit: 3, recentWhenEmpty: false)
     }
 
+    /// Combined suggestion payload so query + items update atomically (one result recompute, not two).
+    struct SuggestionBatch: Equatable {
+        var query = ""
+        var items: [String] = []
+    }
+
     /// Results for `query`, best first. Searching history goes through up to 20,000 pages, so
     /// this runs when the query or suggestions change, not on every redraw.
     @MainActor static func results(for query: String, sources: Sources, store: BrowserStore, pool: PagePool,
@@ -48,29 +54,66 @@ enum Omnibox {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard let space = store.selectedSpace else { return [] }
         var out: [OmniboxResult] = []
+        out.reserveCapacity(sources.tabLimit + 10)
+
+        // Empty query fast path (most common when pressing ⌘T): avoid lowercasing, filtering,
+        // and temporary URL array allocations.
+        if q.isEmpty {
+            for tab in space.tabs.prefix(sources.tabLimit) {
+                out.append(.tab(tab))
+            }
+            if sources.recentWhenEmpty, !store.isPrivate {
+                var openSites = Set<String>()
+                openSites.reserveCapacity(space.tabs.count + space.favorites.count)
+                for tab in space.tabs { openSites.insert(History.site(of: tab.url)) }
+                for fav in space.favorites { openSites.insert(History.site(of: fav.url)) }
+                for entry in pool.history.history.recentSites(profileID: nil, excluding: openSites, limit: 4) {
+                    out.append(.history(entry))
+                }
+            }
+            return out
+        }
+
         if let url = url(from: q) { out.append(.go(url)) }
         // While splitting, only pages make sense.
-        if sources.actions, store.pendingSplitTabID == nil, !q.isEmpty {
-            out += BrowserAction.matching(q).prefix(3).map(OmniboxResult.action)
+        if sources.actions, store.pendingSplitTabID == nil {
+            for action in BrowserAction.matching(q).prefix(3) {
+                out.append(.action(action))
+            }
         }
-        let lower = q.lowercased()
-        let tabs = space.tabs.filter { lower.isEmpty || ($0.displayTitle.lowercased().contains(lower) || $0.title.lowercased().contains(lower)) || $0.url.absoluteString.lowercased().contains(lower) }
-        out += tabs.prefix(sources.tabLimit).map(OmniboxResult.tab)
-        let favs = space.favorites.filter { !lower.isEmpty && $0.title.lowercased().contains(lower) }
-        out += favs.prefix(3).map(OmniboxResult.favorite)
+        var tabMatches = 0
+        for tab in space.tabs {
+            if tab.displayTitle.range(of: q, options: .caseInsensitive) != nil
+                || tab.title.range(of: q, options: .caseInsensitive) != nil
+                || tab.url.absoluteString.range(of: q, options: .caseInsensitive) != nil {
+                out.append(.tab(tab))
+                tabMatches += 1
+                if tabMatches >= sources.tabLimit { break }
+            }
+        }
+        var favMatches = 0
+        for fav in space.favorites {
+            if fav.title.range(of: q, options: .caseInsensitive) != nil {
+                out.append(.favorite(fav))
+                favMatches += 1
+                if favMatches >= 3 { break }
+            }
+        }
         // Pages already open as a tab or favorite show up above instead.
-        let open = Set(space.tabs.map(\.url) + space.favorites.map(\.url))
-        if !lower.isEmpty {
-            // History here is shared by every profile, so the bar suggests the same pages in any space.
-            let visited = History.uniquePages(pool.history.search(q, limit: 24)).filter { !open.contains($0.url) }
-            out += visited.prefix(5).map(OmniboxResult.history)
-        } else if sources.recentWhenEmpty, !store.isPrivate {
-            let openSites = Set(open.map(History.site(of:)))
-            out += pool.history.history.recentSites(profileID: nil, excluding: openSites, limit: 4).map(OmniboxResult.history)
+        var open = Set<URL>()
+        open.reserveCapacity(space.tabs.count + space.favorites.count)
+        for tab in space.tabs { open.insert(tab.url) }
+        for fav in space.favorites { open.insert(fav.url) }
+        // History here is shared by every profile, so the bar suggests the same pages in any space.
+        var historyMatches = 0
+        for entry in History.uniquePages(pool.history.search(q, limit: 24)) where !open.contains(entry.url) {
+            out.append(.history(entry))
+            historyMatches += 1
+            if historyMatches >= 5 { break }
         }
-        if !q.isEmpty {
-            out.append(.search(q))
-            if suggestionsQuery == q { out += suggestions.filter { $0 != q }.map(OmniboxResult.suggestion) }
+        out.append(.search(q))
+        if suggestionsQuery == q {
+            for item in suggestions where item != q { out.append(.suggestion(item)) }
         }
         return out
     }
@@ -80,7 +123,7 @@ enum Omnibox {
     static func suggestions(for query: String, isPrivate: Bool) async -> [String]? {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, !isPrivate, url(from: q) == nil else { return [] }
-        try? await Task.sleep(for: .milliseconds(150))
+        try? await Task.sleep(for: .milliseconds(75))
         guard !Task.isCancelled else { return nil }
         let fetched = await SearchSuggestions.fetch(q)
         return Task.isCancelled ? nil : fetched
@@ -107,7 +150,7 @@ enum Omnibox {
 
 /// A result as a row: an icon tile, a title with the address under it, and what picking it
 /// does. The highlighted row fills with the space's color, as in Arc.
-struct OmniboxRow: View {
+struct OmniboxRow: View, Equatable {
     let result: OmniboxResult
     let isHighlighted: Bool
     let accent: Color

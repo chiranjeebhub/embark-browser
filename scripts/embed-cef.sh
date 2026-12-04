@@ -29,6 +29,40 @@ if [ ! -d "$FW/Versions" ]; then
   done
 fi
 
+# Prune non-English Chromium UI locale packs (~49 MB). icudtl.dat stays untouched so all
+# international websites, Unicode, fonts, and JS Intl APIs work identically.
+for lproj in "$FW/Versions/A/Resources/"*.lproj; do
+  [ -d "$lproj" ] || continue
+  case "$(basename "$lproj")" in
+    en.lproj|en_GB.lproj) ;;
+    *) rm -rf "$lproj" ;;
+  esac
+done
+
+# Thin universal Sparkle binaries to the active architecture and drop unused Sparkle locales.
+SPARKLE="$FRAMEWORKS/Sparkle.framework"
+if [ -d "$SPARKLE" ]; then
+  if [ "${ARCHS:-}" = "arm64" ] || [ "${ARCHS:-}" = "x86_64" ]; then
+    for bin in \
+      "$SPARKLE/Versions/B/Sparkle" \
+      "$SPARKLE/Versions/B/Autoupdate" \
+      "$SPARKLE/Versions/B/Updater.app/Contents/MacOS/Updater" \
+      "$SPARKLE/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader" \
+      "$SPARKLE/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer"; do
+      if [ -f "$bin" ] && lipo -info "$bin" 2>/dev/null | grep -q "Architectures in the fat file"; then
+        lipo -thin "$ARCHS" "$bin" -output "${bin}.thin" && mv "${bin}.thin" "$bin"
+      fi
+    done
+  fi
+  for lproj in "$SPARKLE/Versions/B/Resources/"*.lproj "$SPARKLE/Versions/B/Updater.app/Contents/Resources/"*.lproj; do
+    [ -d "$lproj" ] || continue
+    case "$(basename "$lproj")" in
+      en.lproj|en_GB.lproj|Base.lproj) ;;
+      *) rm -rf "$lproj" ;;
+    esac
+  done
+fi
+
 # Chromium launches differently named helpers for each process type.
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   name="Kite Helper$suffix"

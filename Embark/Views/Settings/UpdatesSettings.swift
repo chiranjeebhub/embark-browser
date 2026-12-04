@@ -51,6 +51,7 @@ struct UpdatesSettings: View {
                      destination: URL(string: "https://github.com/chiranjeebhub/embark-browser/releases/latest")!)
             }
         }
+        .onAppear { updater.start() }
     }
 
     @ViewBuilder private var statusLine: some View {

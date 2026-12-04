@@ -27,19 +27,136 @@ struct ImportedBookmark: Equatable {
 
 enum BookmarkImportError: LocalizedError {
     case unreadable
-    /// macOS keeps Safari's files private until Embark has Full Disk Access.
+    /// macOS keeps another browser's files private until Kite has Full Disk Access or the user
+    /// selects the file directly via an open panel.
     case needsFullDiskAccess
 
     var errorDescription: String? {
         switch self {
         case .unreadable: "Those bookmarks couldn’t be read."
-        case .needsFullDiskAccess: "Kite needs Full Disk Access to read Safari’s bookmarks."
+        case .needsFullDiskAccess: "Kite needs permission to read this browser’s bookmarks."
         }
     }
 }
 
 /// Parsers for the bookmark files browsers keep. Only http and https bookmarks are kept.
 enum BookmarkImport {
+    /// Whether an I/O error came from macOS blocking access to another app's data (TCC / MACL).
+    static func isPermissionError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain && ns.code == CocoaError.fileReadNoPermission.rawValue { return true }
+        if ns.domain == NSPOSIXErrorDomain && (ns.code == Int(EPERM) || ns.code == Int(EACCES)) { return true }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isPermissionError(underlying)
+        }
+        return false
+    }
+
+    // MARK: Arc
+
+    /// Arc's `StorableSidebar.json`: Favorites (top apps) and each space's pinned tabs & folders.
+    static func arc(_ data: Data) throws -> ImportedFolder {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sidebar = root["sidebar"] as? [String: Any],
+              let containers = sidebar["containers"] as? [Any] else { throw BookmarkImportError.unreadable }
+        var itemsByID: [String: [String: Any]] = [:]
+        var spaces: [[String: Any]] = []
+        var topAppContainerIDs: [String] = []
+
+        for entry in containers {
+            guard let dict = entry as? [String: Any] else { continue }
+            if let rawItems = dict["items"] as? [Any] {
+                var i = 0
+                while i + 1 < rawItems.count {
+                    if let id = rawItems[i] as? String, let item = rawItems[i + 1] as? [String: Any] {
+                        itemsByID[id] = item
+                    }
+                    i += 2
+                }
+            }
+            if let rawSpaces = dict["spaces"] as? [Any] {
+                var i = 0
+                while i + 1 < rawSpaces.count {
+                    if let space = rawSpaces[i + 1] as? [String: Any] { spaces.append(space) }
+                    i += 2
+                }
+            }
+            if let rawTopApps = dict["topAppsContainerIDs"] as? [Any] {
+                for element in rawTopApps {
+                    if let id = element as? String { topAppContainerIDs.append(id) }
+                }
+            }
+        }
+        guard !itemsByID.isEmpty else { throw BookmarkImportError.unreadable }
+
+        var visited = Set<String>()
+        func collect(from id: String, into folder: inout ImportedFolder, dedupeURLs: inout Set<String>?) {
+            guard visited.insert(id).inserted, let item = itemsByID[id] else { return }
+            let data = item["data"] as? [String: Any] ?? [:]
+            if let tab = data["tab"] as? [String: Any] {
+                let title = (item["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (tab["savedTitle"] as? String)
+                if let b = bookmark(title: title, url: tab["savedURL"] as? String) {
+                    if dedupeURLs == nil || dedupeURLs!.insert(b.url.absoluteString).inserted {
+                        folder.bookmarks.append(b)
+                    }
+                }
+                return
+            }
+            let children = item["childrenIds"] as? [String] ?? []
+            guard !children.isEmpty else { return }
+            let isFolder = data["list"] != nil
+            if isFolder {
+                let name = (item["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                var sub = ImportedFolder(name: name.isEmpty ? "Folder" : name)
+                for childID in children { collect(from: childID, into: &sub, dedupeURLs: &dedupeURLs) }
+                if sub.bookmarkCount > 0 { folder.folders.append(sub) }
+            } else {
+                for childID in children { collect(from: childID, into: &folder, dedupeURLs: &dedupeURLs) }
+            }
+        }
+
+        var result = ImportedFolder(name: "Arc")
+        var favoriteURLs: Set<String>? = []
+        var favoritesFolder = ImportedFolder(name: "Favorites")
+        for id in topAppContainerIDs {
+            collect(from: id, into: &favoritesFolder, dedupeURLs: &favoriteURLs)
+        }
+        if favoritesFolder.bookmarkCount > 0 { result.folders.append(favoritesFolder) }
+
+        var noDedupe: Set<String>? = nil
+        for space in spaces {
+            let cids = space["containerIDs"] as? [Any] ?? []
+            var pinnedID: String?
+            var i = 0
+            while i + 1 < cids.count {
+                if (cids[i] as? String) == "pinned", let id = cids[i + 1] as? String {
+                    pinnedID = id
+                    break
+                }
+                i += 2
+            }
+            guard let pinnedID else { continue }
+            let rawTitle = (space["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            var spaceFolder = ImportedFolder(name: rawTitle.isEmpty ? "Pinned" : rawTitle)
+            collect(from: pinnedID, into: &spaceFolder, dedupeURLs: &noDedupe)
+            if spaceFolder.bookmarkCount > 0 { result.folders.append(spaceFolder) }
+        }
+        return result.pruned()
+    }
+
+    /// Reads any supported bookmarks file chosen by the user: Chromium `Bookmarks`, Arc
+    /// `StorableSidebar.json`, Safari `Bookmarks.plist`, or exported Netscape HTML.
+    static func anyFile(_ data: Data, fallbackName: String = "Imported Bookmarks") throws -> ImportedFolder {
+        if let folder = try? chromium(data, name: fallbackName), folder.bookmarkCount > 0 { return folder }
+        if let folder = try? arc(data), folder.bookmarkCount > 0 { return folder }
+        if let folder = try? safari(data), folder.bookmarkCount > 0 { return folder }
+        if let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+            let folder = html(text, name: fallbackName)
+            if folder.bookmarkCount > 0 { return folder }
+        }
+        throw BookmarkImportError.unreadable
+    }
+
     // MARK: Chrome, Brave, Edge
 
     /// A Chromium `Bookmarks` file. Its roots (Bookmarks Bar, Other Bookmarks, Mobile

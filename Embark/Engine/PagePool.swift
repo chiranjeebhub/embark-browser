@@ -173,6 +173,13 @@ final class PagePool: BrowserPageDelegate {
         } update: { [weak self] download in
             MainActor.assumeIsolated { self?.updateDownload(download) }
         }
+        // Pre-warm Keychain login/autofill metadata off the main thread shortly after launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.passwords.preload()
+                self?.autofill.preload()
+            }
+        }
     }
 
     func page(for tab: BrowserTab, profile: Profile) -> BrowserPage {

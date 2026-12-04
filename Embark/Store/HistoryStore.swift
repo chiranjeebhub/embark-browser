@@ -45,6 +45,9 @@ final class HistoryStore {
         }
         isLoaded = true
         if savesWhenLoaded { save() }
+        // Warm recent site favicons off-main-thread so the first ⌘T popup renders from RAM.
+        let recentURLs = history.recentSites(profileID: nil, limit: 12).map(\.url)
+        if !recentURLs.isEmpty { FaviconCache.shared.preload(urls: recentURLs) }
     }
 
     var entries: [HistoryEntry] { history.entries }

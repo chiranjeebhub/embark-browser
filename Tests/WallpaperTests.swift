@@ -34,12 +34,12 @@ struct WallpaperTests {
         #expect(layout.waves.allSatisfy { (0.25...0.95).contains($0.y(at: 0.5)) })
     }
 
-    @Test func spacesSavedBeforeWallpapersGetWaves() throws {
+    @Test func spacesSavedBeforeWallpapersGetDefault() throws {
         let space = Space(name: "A", profileID: UUID())
         let data = try JSONEncoder().encode(space)
         var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         json["wallpaper"] = nil
         let decoded = try JSONDecoder().decode(Space.self, from: JSONSerialization.data(withJSONObject: json))
-        #expect(decoded.resolvedWallpaper == .waves)
+        #expect(decoded.resolvedWallpaper == .none)
     }
 }

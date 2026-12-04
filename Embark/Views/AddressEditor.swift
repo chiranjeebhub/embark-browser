@@ -20,8 +20,7 @@ struct AddressEditor: View {
     /// The address the editor opened with; suggestions show once the text differs from it.
     private let original: String
     @State private var highlighted = 0
-    @State private var suggestions: [String] = []
-    @State private var suggestionsQuery = ""
+    @State private var suggestionBatch = Omnibox.SuggestionBatch()
     @State private var results: [OmniboxResult] = []
     @FocusState private var focused: Bool
 
@@ -60,6 +59,7 @@ struct AddressEditor: View {
                 VStack(spacing: 1) {
                     ForEach(Array(results.prefix(8).enumerated()), id: \.element.id) { index, result in
                         OmniboxRow(result: result, isHighlighted: index == highlighted, accent: accent, compact: true)
+                            .equatable()
                             .onTapGesture { activate(result) }
                     }
                 }
@@ -77,7 +77,7 @@ struct AddressEditor: View {
                 .strokeBorder(accent.opacity(0.55), lineWidth: 1.5)
         }
         .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
-        .animation(.snappy(duration: 0.16), value: showsResults)
+        .animation(.easeOut(duration: 0.09), value: showsResults)
         .onAppear { focused = true }
         // Clicking the page, or anywhere that takes the keyboard, puts the address back.
         .onChange(of: focused) { _, isFocused in if !isFocused { end() } }
@@ -87,13 +87,11 @@ struct AddressEditor: View {
             highlighted = 0
             refresh()
         }
-        .onChange(of: suggestions) { refresh() }
-        .onChange(of: suggestionsQuery) { refresh() }
+        .onChange(of: suggestionBatch) { refresh() }
         .task(id: query) {
             guard query != original,
                   let fetched = await Omnibox.suggestions(for: query, isPrivate: store.isPrivate) else { return }
-            suggestions = fetched
-            suggestionsQuery = trimmed
+            suggestionBatch = Omnibox.SuggestionBatch(query: trimmed, items: fetched)
         }
         .onKeyPress(.downArrow) {
             highlighted = min(highlighted + 1, max(min(results.count, 8) - 1, 0))
@@ -105,7 +103,7 @@ struct AddressEditor: View {
 
     private func refresh() {
         results = Omnibox.results(for: query, sources: .addressField, store: store, pool: pool,
-                                  suggestions: suggestions, suggestionsQuery: suggestionsQuery)
+                                  suggestions: suggestionBatch.items, suggestionsQuery: suggestionBatch.query)
     }
 
     private func submit() {

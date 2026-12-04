@@ -26,6 +26,17 @@ settings:
     # prints; while it's empty, the updater stays off.
     SPARKLE_FEED_URL: https://github.com/chiranjeebhub/embark-browser/releases/latest/download/appcast.xml
     SPARKLE_PUBLIC_KEY: "d9qwOK7/PjRt6MvfSb3Y4N1A517HdHxTOkfSdQwKTUg="
+  configs:
+    Release:
+      DEAD_CODE_STRIPPING: YES
+      DEPLOYMENT_POSTPROCESSING: YES
+      STRIP_INSTALLED_PRODUCT: YES
+      STRIP_STYLE: non-global
+      SEPARATE_STRIP: YES
+      LLVM_LTO: YES_THIN
+      GCC_OPTIMIZATION_LEVEL: "3"
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: -O
 targets:
   Embark:
     type: application

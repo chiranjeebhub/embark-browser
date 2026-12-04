@@ -6,6 +6,7 @@ struct GeneralSettings: View {
     @AppStorage(PreferenceKey.archiveAfter) private var archiveAfter = ArchiveAfter.day
     @AppStorage(PreferenceKey.opensLinksInLittleWindow) private var opensLinksInLittleWindow = true
     @State private var isDefault = false
+    @State private var defaultWatcher: Task<Void, Never>?
     @State private var showsImport = false
 
     var body: some View {
@@ -63,28 +64,32 @@ struct GeneralSettings: View {
 
             SettingsSection("Import") {
                 SettingRow("Import bookmarks",
-                           detail: "From Chrome, Brave, Edge, Safari or an exported HTML file, into a space you choose.") {
+                           detail: "From Arc, Chrome, Brave, Edge, Safari or a bookmarks file, into a space you choose.") {
                     Button("Import…") { showsImport = true }
                 }
             }
         }
         .sheet(isPresented: $showsImport) { ImportSheet() }
         .onAppear(perform: checkDefault)
+        .onDisappear { defaultWatcher?.cancel(); defaultWatcher = nil }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in checkDefault() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in checkDefault() }
     }
 
     private func checkDefault() {
-        let handler = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
-        isDefault = handler?.resolvingSymlinksInPath().path == Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        let current = DefaultBrowser.isDefault
+        if isDefault != current {
+            withAnimation(.snappy(duration: 0.25)) { isDefault = current }
+        }
     }
 
     /// macOS asks the user to confirm, once for both schemes.
     private func makeDefault() {
-        Task {
-            for scheme in ["http", "https"] {
-                try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: scheme)
+        defaultWatcher?.cancel()
+        defaultWatcher = DefaultBrowser.requestAndWatch { current in
+            if isDefault != current {
+                withAnimation(.snappy(duration: 0.25)) { isDefault = current }
             }
-            checkDefault()
         }
     }
 }

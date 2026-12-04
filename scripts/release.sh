@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Builds, signs, packages, and publishes a Kite release to GitHub Releases with a signed
+# Sparkle appcast.xml so installed copies update themselves in-app.
+#
+# Usage:
+#   scripts/release.sh 0.2.0
+#   scripts/release.sh 0.2.0 --notes "Faster tab switching and cleaner onboarding."
+#   scripts/release.sh 0.2.0 --replace   # overwrite an existing release of the same tag
+#
+# Needs:
+#   - gh signed in with push access to chiranjeebhub/embark-browser
+#   - local signing identity created by scripts/sign-local.sh
+#   - Sparkle EdDSA private key in login keychain (account dev.embark.browser; see scripts/setup-updates.sh)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+REPO="${REPO:-chiranjeebhub/embark-browser}"
+SPARKLE_VERSION=2.9.6
+ACCOUNT=dev.embark.browser
+
+VERSION=""
+NOTES=""
+REPLACE=0
+ALLOW_DIRTY=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --notes)
+      NOTES="${2:?missing value for --notes}"
+      shift 2
+      ;;
+    --replace)
+      REPLACE=1
+      shift
+      ;;
+    --allow-dirty)
+      ALLOW_DIRTY=1
+      shift
+      ;;
+    -h|--help)
+      sed -n '2,15p' "$0"
+      exit 0
+      ;;
+    *)
+      if [ -z "$VERSION" ]; then
+        VERSION="${1#v}"
+      else
+        echo "Unexpected argument: $1" >&2
+        exit 1
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [ -z "$VERSION" ] || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "Usage: scripts/release.sh <version> [--notes \"...\"] [--replace]" >&2
+  echo "Example: scripts/release.sh 0.2.0" >&2
+  exit 1
+fi
+
+gh auth status >/dev/null || { echo "Sign in with 'gh auth login' first." >&2; exit 1; }
+
+if [ "$ALLOW_DIRTY" -eq 0 ] && [ -n "$(git status --porcelain)" ]; then
+  echo "Working tree has uncommitted changes. Commit and push first (or pass --allow-dirty)." >&2
+  exit 1
+fi
+
+TAG="v$VERSION"
+SHA="$(git rev-parse HEAD)"
+BUILD="$(git rev-list --count HEAD)"
+OUT_DIR="$ROOT/build/release"
+DERIVED="$ROOT/build/DerivedData"
+TOOLS="$ROOT/build/sparkle-tools/$SPARKLE_VERSION"
+
+mkdir -p "$OUT_DIR" "$TOOLS"
+
+# Cache Sparkle's sign_update binary locally so subsequent releases don't re-download it.
+if [ ! -x "$TOOLS/bin/sign_update" ]; then
+  echo "Downloading Sparkle $SPARKLE_VERSION signing tools…"
+  curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
+    | tar -xJ -C "$TOOLS" ./bin/sign_update
+fi
+
+if command -v xcodegen >/dev/null 2>&1; then
+  echo "Syncing Xcode project…"
+  xcodegen generate >/dev/null
+fi
+
+echo "Building Kite $VERSION (build $BUILD)…"
+xcodebuild \
+  -project Embark.xcodeproj \
+  -scheme EmbarkChromium \
+  -configuration Release \
+  -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath "$DERIVED" \
+  ARCHS=arm64 \
+  MARKETING_VERSION="$VERSION" \
+  CURRENT_PROJECT_VERSION="$BUILD" \
+  CODE_SIGNING_ALLOWED=NO \
+  -quiet \
+  build
+
+APP="$DERIVED/Build/Products/Release-chromium/Kite.app"
+[ -d "$APP" ] || { echo "Expected built app at $APP" >&2; exit 1; }
+
+echo "Signing Kite.app…"
+scripts/sign-local.sh "$APP"
+
+ZIP="$OUT_DIR/Kite-$VERSION.zip"
+DMG="$OUT_DIR/Kite-$VERSION.dmg"
+APPCAST="$OUT_DIR/appcast.xml"
+
+echo "Packaging $ZIP and $DMG…"
+rm -f "$ZIP" "$DMG" "$APPCAST"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+scripts/make-dmg.sh "$APP" "$DMG"
+
+# Unregister and delete DerivedData so Spotlight never indexes a duplicate Kite.app.
+LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+"$LSREG" -u "$APP" 2>/dev/null || true
+rm -rf "$DERIVED"
+
+echo "Signing update archive with Sparkle EdDSA key…"
+SIGNATURE="$("$TOOLS/bin/sign_update" --account "$ACCOUNT" "$ZIP")"
+echo "  $SIGNATURE"
+
+ZIP_URL="https://github.com/$REPO/releases/download/$TAG/Kite-$VERSION.zip"
+NOTES_HTML=""
+if [ -n "$NOTES" ]; then
+  ESCAPED_NOTES="$(python3 -c 'import html, sys; print(html.escape(sys.argv[1]).replace("\n", "<br/>"))' "$NOTES")"
+  NOTES_HTML="<p>$ESCAPED_NOTES</p>"
+fi
+
+scripts/make-appcast.sh "$VERSION" "$BUILD" "$ZIP_URL" "$SIGNATURE" "$NOTES_HTML" > "$APPCAST"
+
+if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+  if [ "$REPLACE" -eq 1 ]; then
+    echo "Replacing existing release $TAG…"
+    gh release upload "$TAG" "$DMG" "$ZIP" "$APPCAST" --repo "$REPO" --clobber
+    if [ -n "$NOTES" ]; then
+      gh release edit "$TAG" --repo "$REPO" --title "Kite $VERSION" --notes "$NOTES"
+    fi
+  else
+    echo "Release $TAG already exists on $REPO. Pass --replace to overwrite or bump the version." >&2
+    exit 1
+  fi
+else
+  echo "Publishing GitHub Release $TAG…"
+  if [ -n "$NOTES" ]; then
+    gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" \
+      --repo "$REPO" \
+      --target "$SHA" \
+      --title "Kite $VERSION" \
+      --notes "$NOTES"
+  else
+    gh release create "$TAG" "$DMG" "$ZIP" "$APPCAST" \
+      --repo "$REPO" \
+      --target "$SHA" \
+      --title "Kite $VERSION" \
+      --generate-notes
+  fi
+fi
+
+cat <<DONE
+
+Published Kite $VERSION (build $BUILD)!
+  Release: https://github.com/$REPO/releases/tag/$TAG
+  Appcast: https://github.com/$REPO/releases/latest/download/appcast.xml
+  Artifacts: $DMG, $ZIP
+
+Installed copies of Kite can now update via Kite ▸ Check for Updates… (or automatically in-app).
+DONE

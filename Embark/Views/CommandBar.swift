@@ -7,18 +7,24 @@ struct CommandBar: View {
     @Environment(PagePool.self) private var pool
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
-    @State private var query = ""
+    @State private var query: String
     @State private var highlighted = 0
-    /// The engine's suggestions for `suggestionsQuery`.
-    @State private var suggestions: [String] = []
-    @State private var suggestionsQuery = ""
-    /// Worked out when the query or suggestions change, not on every redraw or arrow key.
-    @State private var results: [OmniboxResult] = []
+    /// The engine's suggestions for the active query, updated atomically so results recompute once.
+    @State private var suggestionBatch = Omnibox.SuggestionBatch()
+    /// Pre-populated in `init` so frame 1 renders at final height with zero open bounce.
+    @State private var results: [OmniboxResult]
+    private let seeded: Bool
     @FocusState private var focused: Bool
+
+    init(initialQuery: String = "", initialResults: [OmniboxResult] = []) {
+        _query = State(initialValue: initialQuery)
+        _results = State(initialValue: initialResults)
+        seeded = !initialQuery.isEmpty
+    }
 
     private func matchingResults() -> [OmniboxResult] {
         Omnibox.results(for: query, sources: .commandBar, store: store, pool: pool,
-                        suggestions: suggestions, suggestionsQuery: suggestionsQuery)
+                        suggestions: suggestionBatch.items, suggestionsQuery: suggestionBatch.query)
     }
 
     /// The field's glyph follows what Return would do.
@@ -38,25 +44,28 @@ struct CommandBar: View {
             }
         }
         .onAppear {
-            if !store.commandBarSeed.isEmpty {
+            if seeded {
+                if !store.commandBarSeed.isEmpty { store.commandBarSeed = "" }
+                Self.moveCaretToEnd()
+            } else if !store.commandBarSeed.isEmpty {
                 query = store.commandBarSeed
                 store.commandBarSeed = ""
                 Self.moveCaretToEnd()
             }
-            store.isEditingAddress = false
+            if store.isEditingAddress { store.isEditingAddress = false }
             focused = true
-            results = matchingResults()
+            if results.isEmpty { results = matchingResults() }
         }
         .onChange(of: query) {
             highlighted = 0
             results = matchingResults()
         }
-        .onChange(of: suggestions) { results = matchingResults() }
-        .onChange(of: suggestionsQuery) { results = matchingResults() }
+        .onChange(of: suggestionBatch) { results = matchingResults() }
         .task(id: query) {
-            guard let fetched = await Omnibox.suggestions(for: query, isPrivate: store.isPrivate) else { return }
-            suggestions = fetched
-            suggestionsQuery = query.trimmingCharacters(in: .whitespaces)
+            let trimmed = query.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty,
+                  let fetched = await Omnibox.suggestions(for: query, isPrivate: store.isPrivate) else { return }
+            suggestionBatch = Omnibox.SuggestionBatch(query: trimmed, items: fetched)
         }
         .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, max(results.count - 1, 0)); return .handled }
         .onKeyPress(.upArrow) { highlighted = max(highlighted - 1, 0); return .handled }
@@ -104,6 +113,7 @@ struct CommandBar: View {
                                         .padding(.bottom, 2)
                                 }
                                 OmniboxRow(result: result, isHighlighted: index == highlighted, accent: accent)
+                                    .equatable()
                                     .id(result.id)
                                     .onTapGesture { activate(index) }
                             }
@@ -121,20 +131,17 @@ struct CommandBar: View {
             }
         }
         .background {
-            // Opaque enough to read over any page, still glass at the edges.
+            // Opaque enough to read over any page, still glass at the edges. Direct shadow
+            // avoids an offscreen compositingGroup mask allocation while animating open.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.72))
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.76))
+                .shadow(color: .black.opacity(0.28), radius: 24, y: 12)
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         }
-        .cardShadow(cornerRadius: 22, style: .continuous, color: .black.opacity(0.28), radius: 40, y: 18)
-        // The panel grows and shrinks smoothly as the list does. Rows changing in place
-        // (most keystrokes) swap at once, instead of animating the glass panel and every row
-        // through a dozen frames per key.
-        .animation(.snappy(duration: 0.18), value: results.count)
     }
 
     /// With nothing typed, the results are the open tabs and then recent pages; each gets a
@@ -226,7 +233,7 @@ struct CommandBar: View {
     }
 
     private func close() {
-        store.pendingSplitTabID = nil
-        store.isCommandBarOpen = false
+        if store.pendingSplitTabID != nil { store.pendingSplitTabID = nil }
+        if store.isCommandBarOpen { store.isCommandBarOpen = false }
     }
 }

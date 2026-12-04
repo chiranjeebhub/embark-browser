@@ -51,6 +51,7 @@ struct Sidebar: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
+            SidebarUpdateBanner()
             MiniPlayer()
                 .padding(.bottom, 8)
             BottomBar()
@@ -134,6 +135,80 @@ private final class SidebarHoverState {
     var isHovered = false
 }
 
+/// Compact Arc-style update pill shown above the sidebar footer only when Sparkle finds or
+/// finishes downloading a newer version of Kite. Isolated into its own subview so updater state
+/// never redraws the rest of the sidebar.
+private struct SidebarUpdateBanner: View {
+    @State private var updater = AppUpdater.shared
+
+    var body: some View {
+        if updater.shouldShowBanner {
+            switch updater.status {
+            case .ready(let version):
+                pill(
+                    title: "Restart to Update",
+                    subtitle: "Kite \(version) is ready",
+                    symbol: "arrow.triangle.2.circlepath.circle.fill",
+                    version: version,
+                    action: { updater.installNow() }
+                )
+            case .found(let version):
+                pill(
+                    title: "Update Available",
+                    subtitle: "Install Kite \(version)",
+                    symbol: "arrow.down.circle.fill",
+                    version: version,
+                    action: { updater.checkForUpdates() }
+                )
+            case .idle, .upToDate, .failed:
+                EmptyView()
+            }
+        }
+    }
+
+    private func pill(title: String, subtitle: String, symbol: String, version: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Button(action: action) {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { updater.dismissBanner(for: version) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
+        .padding(.bottom, 6)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
 /// Arc's hairline between pinned and today's tabs, inset from the sidebar's edges, with Clear
 /// at its end to close today's tabs.
 private struct TodayDivider: View {
@@ -186,7 +261,7 @@ extension EnvironmentValues {
 
 extension Animation {
     /// Showing and hiding the sidebar should feel instant.
-    static let sidebar = Animation.snappy(duration: 0.16)
+    static let sidebar = Animation.snappy(duration: 0.11)
 }
 
 /// Plain SF Symbol buttons as in Arc: no background until hovered.
@@ -950,8 +1025,8 @@ private struct TabList: View {
             }
             .font(.system(size: 13))
             // The highlight slides to the newly selected row.
-            .animation(.snappy(duration: 0.22), value: space.selectedTabID)
-            .animation(.snappy(duration: 0.22), value: store.isCommandBarOpen)
+            .animation(.snappy(duration: 0.12), value: space.selectedTabID)
+            .animation(.easeOut(duration: 0.09), value: store.isCommandBarOpen)
             // Room below the last tab to drop at the end of the list.
             .padding(.bottom, 40)
             .contentShape(.rect)

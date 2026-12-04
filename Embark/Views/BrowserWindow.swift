@@ -87,6 +87,7 @@ struct BrowserWindow: View {
                 .padding(.trailing, isPageFullscreen || (showsSidebar && onRight) ? 0 : Self.pageInset)
             if showsSidebar && onRight { pinnedSidebar }
         }
+        .allowsHitTesting(!store.showsWelcome)
         .overlay(alignment: onRight ? .trailing : .leading) {
             if !store.isSidebarVisible && peeksAtEdge && !isPageFullscreen { peekingSidebar(tint: tint) }
         }
@@ -248,12 +249,13 @@ struct BrowserWindow: View {
         }
     }
 
-    /// ⌘S (Arc's shortcut) toggles the sidebar too, without a second menu item for it.
+    /// ⌘S (Arc's shortcut) toggles the sidebar, and latency-sensitive popups (⌘T, ⌘L, ⌘F)
+    /// dispatch directly on hardware keyDown without waiting for AppKit's menu-bar traversal.
     private func installSidebarShortcut() {
         guard sidebarShortcut == nil else { return }
         sidebarShortcut = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Every window installs one; each handles only its own keys.
-            guard event.window === window else { return event }
+            guard event.window === window, window?.attachedSheet == nil, !store.showsWelcome else { return event }
             // Escape takes a full-screen video back into the page, or closes a peek.
             if event.keyCode == 53, pool.fullscreenTabID != nil {
                 pool.exitFullscreen()
@@ -264,10 +266,33 @@ struct BrowserWindow: View {
                 store.peekTab = nil
                 return nil
             }
-            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                  event.charactersIgnoringModifiers == "s" else { return event }
-            withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
-            return nil
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command, event.charactersIgnoringModifiers == "s" {
+                withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
+                return nil
+            }
+            // Only consult the cached shortcut map when a command/control/option modifier is down.
+            guard !flags.isDisjoint(with: [.command, .control, .option]) else { return event }
+            let shortcuts = ShortcutMap.cached(for: UserDefaults.standard.data(forKey: PreferenceKey.shortcuts) ?? Data())
+            if let s = shortcuts.shortcut(for: .newTab), s.matches(event) {
+                if !store.isCommandBarOpen { store.isCommandBarOpen = true }
+                return nil
+            }
+            if let s = shortcuts.shortcut(for: .openLocation), s.matches(event) {
+                if store.isSidebarVisible, store.selectedTab != nil, !store.isCreatingSpace,
+                   UserDefaults.standard.bool(forKey: PreferenceKey.showsAddressPill) {
+                    if store.isCommandBarOpen { store.isCommandBarOpen = false }
+                    if !store.isEditingAddress { store.isEditingAddress = true }
+                } else if !store.isCommandBarOpen {
+                    store.isCommandBarOpen = true
+                }
+                return nil
+            }
+            if let s = shortcuts.shortcut(for: .find), s.matches(event) {
+                if let id = store.selectedTab?.id { pool.openFind(in: id) }
+                return nil
+            }
+            return event
         }
     }
 
@@ -276,7 +301,7 @@ struct BrowserWindow: View {
     private func installTabSwitcher() {
         guard switcherMonitor == nil else { return }
         switcherMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
-            guard event.window === window else { return event }
+            guard event.window === window, !store.showsWelcome else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if event.type == .flagsChanged {
                 if store.tabSwitcher != nil, !flags.contains(.control) { store.commitTabSwitcher() }
@@ -436,7 +461,13 @@ private struct PageContainer: NSViewRepresentable {
     static func dismantleNSView(_ container: NSView, coordinator: Coordinator) {
         coordinator.monitor.map(NSEvent.removeMonitor)
         coordinator.swipes.stop()
+        for subview in container.subviews {
+            subview.isHidden = false
+            subview.removeFromSuperview()
+        }
     }
+
+    private static let maxCachedSubviews = 12
 
     func updateNSView(_ container: NSView, context: Context) {
         context.coordinator.onClick = onClick
@@ -444,15 +475,48 @@ private struct PageContainer: NSViewRepresentable {
         context.coordinator.swipes.page = { [weak pool] in pool?.existingPage(for: tabID) }
         context.coordinator.swipes.onChange = onSwipe
         let page = pool.page(for: tab, profile: profile)
-        guard page.view.superview !== container else { Perf.tabShown(tab.id); return }
+        let isFrontWindow = pool.activeStoreID == ObjectIdentifier(store)
+        if page.view.superview === container {
+            var hidPrevious = false
+            for subview in container.subviews where subview !== page.view {
+                if !subview.isHidden {
+                    subview.isHidden = true
+                    hidPrevious = true
+                }
+            }
+            if page.view.frame != container.bounds { page.view.frame = container.bounds }
+            if page.view.isHidden { page.view.isHidden = false }
+            if hidPrevious, let responder = container.window?.firstResponder as? NSView,
+               container.subviews.contains(where: { $0 !== page.view && responder.isDescendant(of: $0) }) {
+                container.window?.makeFirstResponder(page.view)
+            }
+            Perf.tabShown(tab.id)
+            return
+        }
         // A page can only be in one window. If another window shows it too, it stays there
         // until this window comes to the front.
-        let isFrontWindow = pool.activeStoreID == ObjectIdentifier(store)
         if let other = page.view.window, other !== container.window, other.isVisible, !isFrontWindow { return }
-        container.subviews.forEach { $0.removeFromSuperview() }
+        // Hide existing page views instead of detaching them so Chromium keeps its CALayer
+        // compositor bound and switching back to recent tabs is instantaneous.
+        for subview in container.subviews where subview !== page.view {
+            if !subview.isHidden { subview.isHidden = true }
+        }
+        if container.subviews.count >= Self.maxCachedSubviews {
+            var excess = container.subviews.count - Self.maxCachedSubviews + 1
+            for subview in container.subviews where subview.isHidden && excess > 0 {
+                subview.isHidden = false
+                subview.removeFromSuperview()
+                excess -= 1
+            }
+        }
         page.view.frame = container.bounds
         page.view.autoresizingMask = [.width, .height]
+        page.view.isHidden = false
         container.addSubview(page.view)
+        if let responder = container.window?.firstResponder as? NSView,
+           container.subviews.contains(where: { $0 !== page.view && responder.isDescendant(of: $0) }) {
+            container.window?.makeFirstResponder(page.view)
+        }
         Perf.tabShown(tab.id)
     }
 }
@@ -502,6 +566,7 @@ private struct PageDropHandler: DropDelegate {
 /// so opening or updating them never re-evaluates `BrowserWindow` or `Sidebar`.
 private struct WindowTransientOverlays: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
 
     var body: some View {
         ZStack {
@@ -510,13 +575,17 @@ private struct WindowTransientOverlays: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.snappy(duration: 0.22), value: store.peekTab?.id)
+        .animation(.snappy(duration: 0.13), value: store.peekTab?.id)
         .overlay {
             if store.isCommandBarOpen {
-                CommandBar().transition(.opacity.combined(with: .scale(scale: 0.98)))
+                let seed = store.commandBarSeed
+                let initialResults = Omnibox.results(for: seed, sources: .commandBar, store: store, pool: pool,
+                                                     suggestions: [], suggestionsQuery: "")
+                CommandBar(initialQuery: seed, initialResults: initialResults)
+                    .transition(.opacity.combined(with: .scale(scale: 0.99)))
             }
         }
-        .animation(.snappy(duration: 0.2), value: store.isCommandBarOpen)
+        .animation(.easeOut(duration: 0.08), value: store.isCommandBarOpen)
         // The ⌃Tab switcher and toasts are centered over the page, not the window.
         .overlay {
             if let switcher = store.tabSwitcher, let space = store.selectedSpace {
@@ -530,7 +599,7 @@ private struct WindowTransientOverlays: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.22), value: store.toast)
+        .animation(.snappy(duration: 0.16), value: store.toast)
     }
 }
 
@@ -567,7 +636,7 @@ private struct FindBarOverlay: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.18), value: pool.findTabID)
+        .animation(.easeOut(duration: 0.10), value: pool.findTabID)
     }
 }
 

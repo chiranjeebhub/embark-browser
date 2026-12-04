@@ -28,7 +28,7 @@ enum Welcome {
         var detail: String {
             switch self {
             case .hello: "Welcome to Kite."
-            case .bringOver: "Bookmarks from Chrome, Brave, Edge or Safari land in a space you choose. Your old browser stays exactly as it is."
+            case .bringOver: "Bookmarks from Arc, Chrome, Brave, Edge or Safari land in a space you choose. Your old browser stays exactly as it is."
             case .defaultBrowser: "Links you click in Mail, Slack and everywhere else open here. macOS asks you to confirm once."
             case .look: "Every space has its own colors, so you always know where you are. Drag the dot, or pick one below."
             case .tour: "Tabs sit down the side, and most things are one shortcut away."

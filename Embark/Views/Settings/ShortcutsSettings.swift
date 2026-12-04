@@ -211,6 +211,32 @@ extension Shortcut {
         if modifiers.contains(.command) { eventModifiers.insert(.command) }
         return KeyboardShortcut(equivalent, modifiers: eventModifiers)
     }
+
+    /// Direct NSEvent match so latency-sensitive shortcuts (⌘T, ⌘L, ⌘F) can fire on keyDown
+    /// without waiting for AppKit menu-bar traversal and highlight flashing.
+    func matches(_ event: NSEvent) -> Bool {
+        let relevant: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
+        let flags = event.modifierFlags.intersection(relevant)
+        var expected: NSEvent.ModifierFlags = []
+        if modifiers.contains(.control) { expected.insert(.control) }
+        if modifiers.contains(.option) { expected.insert(.option) }
+        if modifiers.contains(.shift) { expected.insert(.shift) }
+        if modifiers.contains(.command) { expected.insert(.command) }
+        guard flags == expected else { return false }
+        switch key {
+        case "left": return event.keyCode == 123
+        case "right": return event.keyCode == 124
+        case "down": return event.keyCode == 125
+        case "up": return event.keyCode == 126
+        case "return": return event.keyCode == 36 || event.keyCode == 76
+        case "space": return event.keyCode == 49
+        case "tab": return event.keyCode == 48
+        case "delete": return event.keyCode == 51
+        case "escape": return event.keyCode == 53
+        default:
+            return event.charactersIgnoringModifiers?.lowercased() == key.lowercased()
+        }
+    }
 }
 
 /// One key, drawn like a key.

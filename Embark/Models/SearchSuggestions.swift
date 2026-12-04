@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Search suggestions in the command bar, fetched from the search engine chosen in Settings.
 /// Every engine here answers in the OpenSearch suggestions format: `["query", ["one", "two"]]`.
@@ -38,14 +39,41 @@ enum SearchSuggestions {
     }
 
     /// No cookies or cache, so the engine can't tie suggestions to a signed-in account.
-    private static let session = URLSession(configuration: .ephemeral)
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+
+    /// Small in-memory cache so backspacing or retyping recent prefixes returns instantaneously.
+    private struct CacheState {
+        var entries: [String: [String]] = [:]
+        var order: [String] = []
+    }
+    private static let cache = OSAllocatedUnfairLock(initialState: CacheState())
+    private static let maxCacheEntries = 64
 
     static func fetch(_ query: String, engine: SearchEngine = .current()) async -> [String] {
+        let key = "\(engine.rawValue)\u{0}\(query.trimmingCharacters(in: .whitespaces).lowercased())"
+        if let cached = cache.withLock({ $0.entries[key] }) {
+            return cached
+        }
         guard let url = engine.suggestionsURL(for: query) else { return [] }
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
-        return parse(data, query: query)
+        let results = parse(data, query: query)
+        cache.withLock { state in
+            if state.entries[key] == nil {
+                state.order.append(key)
+                if state.order.count > maxCacheEntries {
+                    let evicted = state.order.removeFirst()
+                    state.entries.removeValue(forKey: evicted)
+                }
+            }
+            state.entries[key] = results
+        }
+        return results
     }
 }
