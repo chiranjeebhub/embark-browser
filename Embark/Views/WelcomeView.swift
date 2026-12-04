@@ -40,11 +40,19 @@ struct WelcomeView: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .onAppear {
+            let defaults = UserDefaults.standard
+            step = Welcome.resumeStep(saved: defaults.object(forKey: PreferenceKey.welcomeStep) as? Int)
+            defaults.set(step.rawValue, forKey: PreferenceKey.welcomeStep)
+            // Back from quitting to let Full Disk Access take effect: pick the import up again.
+            if step == .bringOver, defaults.string(forKey: PreferenceKey.pendingImportSource) != nil {
+                showsImport = true
+            }
             checkDefault()
             withAnimation(.spring(duration: 0.9, bounce: 0.3).delay(0.15)) { appeared = true }
         }
         .onDisappear { defaultWatcher?.cancel(); defaultWatcher = nil }
         .onChange(of: step) { _, next in
+            UserDefaults.standard.set(next.rawValue, forKey: PreferenceKey.welcomeStep)
             if next == .defaultBrowser { checkDefault() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in checkDefault() }
@@ -300,7 +308,10 @@ struct WelcomeView: View {
     }
 
     private func finish() {
-        UserDefaults.standard.set(true, forKey: PreferenceKey.hasSeenWelcome)
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: PreferenceKey.hasSeenWelcome)
+        defaults.removeObject(forKey: PreferenceKey.welcomeStep)
+        defaults.removeObject(forKey: PreferenceKey.pendingImportSource)
         withAnimation(.easeOut(duration: 0.4)) { store.showsWelcome = false }
     }
 

@@ -136,7 +136,10 @@ struct ImportSheet: View {
         .frame(width: 540)
         .onAppear {
             spaceID = store.selectedSpaceID ?? store.spaces.first?.id
-            pick(bestInitialSource())
+            let defaults = UserDefaults.standard
+            let pending = defaults.string(forKey: PreferenceKey.pendingImportSource).flatMap(Source.init(rawValue:))
+            defaults.removeObject(forKey: PreferenceKey.pendingImportSource)
+            pick(pending ?? bestInitialSource())
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if case .failure(.needsFullDiskAccess)? = result {
@@ -155,7 +158,7 @@ struct ImportSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "lock.fill").foregroundStyle(.yellow)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("macOS keeps \(source.title)’s bookmarks private. Turn on Kite in Full Disk Access, or choose \(source.title)’s \(source.bookmarkFileHint) file directly.")
+                    Text("macOS keeps \(source.title)’s bookmarks private. In Privacy Settings, click + under Full Disk Access, add Kite, then quit and reopen Kite. Or choose \(source.title)’s \(source.bookmarkFileHint) file directly.")
                         .font(.system(size: 12))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 14) {
@@ -165,8 +168,12 @@ struct ImportSheet: View {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                         }
                         .buttonStyle(.link)
-                        Button("Try Again") { pick(source) }
-                            .buttonStyle(.link)
+                        Button("Quit & Reopen Kite") {
+                            // macOS applies Full Disk Access only when Kite starts again.
+                            UserDefaults.standard.set(source.rawValue, forKey: PreferenceKey.pendingImportSource)
+                            AppRelauncher.relaunch()
+                        }
+                        .buttonStyle(.link)
                     }
                     .font(.system(size: 12))
                 }

@@ -3,6 +3,11 @@ import Foundation
 extension PreferenceKey {
     /// The first-run welcome has been shown (or wasn't needed).
     static let hasSeenWelcome = "hasSeenWelcome"
+    /// The welcome step someone is on, kept until they finish or skip, so quitting Kite partway
+    /// (for example to let Full Disk Access take effect) brings them back to the same step.
+    static let welcomeStep = "welcomeStep"
+    /// The browser the import sheet was reading when Kite quit and reopened for Full Disk Access.
+    static let pendingImportSource = "pendingImportSource"
 }
 
 /// The welcome shown the first time Kite opens. It fills the window, one thing at a time:
@@ -73,10 +78,16 @@ enum Welcome {
         return Int(elapsed / interval) % tour.count
     }
 
-    /// Only a browser opened for the first time gets the welcome. Someone updating from an
-    /// earlier version, who has spaces saved already, goes straight to their tabs.
-    static func isFirstRun(seen: Bool, isFirstLaunch: Bool) -> Bool {
-        !seen && isFirstLaunch
+    /// Only a browser opened for the first time gets the welcome, and it keeps coming back until
+    /// it's finished or skipped. Someone updating from an earlier version, who has spaces saved
+    /// already, goes straight to their tabs.
+    static func isFirstRun(seen: Bool, isFirstLaunch: Bool, inProgress: Bool = false) -> Bool {
+        !seen && (isFirstLaunch || inProgress)
+    }
+
+    /// The step to open on: where someone left off, or the hello.
+    static func resumeStep(saved: Int?) -> Step {
+        saved.flatMap(Step.init(rawValue:)) ?? .hello
     }
 
     /// The opening moment on the very first launch: Kite's colors sweep over the whole screen,
