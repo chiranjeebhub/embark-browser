@@ -41,6 +41,8 @@ struct BrowserTab: Identifiable, Codable, Hashable {
     var customTitle: String?
     /// The words of a note (see Note); nil for a page. Optional so older saved state loads.
     var note: String?
+    /// A note pinned to the top of the Library's Notes. Optional so older saved state loads.
+    var isPinnedNote: Bool?
 
     /// What the sidebar, switcher and command bar call the tab.
     var displayTitle: String { customTitle ?? title }

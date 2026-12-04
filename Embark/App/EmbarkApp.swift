@@ -56,6 +56,20 @@ struct EmbarkApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 860, height: 640)
 
+        // File ▸ New Quick Note: a small note that floats over every window.
+        Window("Quick Note", id: "quick-note") {
+            QuickNoteWindow()
+                .environment(store)
+                .environment(pool)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowLevel(.floating)
+        .defaultSize(width: 440, height: 380)
+        .defaultWindowPlacement { _, context in
+            let screen = context.defaultDisplay.visibleRect
+            return WindowPlacement(CGPoint(x: screen.maxX - 460, y: screen.minY + 60))
+        }
+
         Window("History", id: "history") {
             HistoryView()
                 .environment(store)
@@ -296,6 +310,8 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(key(.openLocation))
             Button("New Note") { store.newNote() }
                 .keyboardShortcut(key(.newNote))
+            Button("New Quick Note") { openWindow(id: "quick-note") }
+                .keyboardShortcut(key(.quickNote))
             Button("New Folder") { store.addFolder() }
                 .keyboardShortcut(key(.newFolder))
             Button("Close Tab") {

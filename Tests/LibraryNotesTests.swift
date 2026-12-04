@@ -38,4 +38,17 @@ struct LibraryNotesTests {
         #expect(LibraryNotes.preview(of: "\n  Title \n\n first  \nsecond") == "first second")
         #expect(LibraryNotes.preview(of: "Only a title").isEmpty)
     }
+
+    @Test func pinnedNotesComeFirstUnderPinned() {
+        var pinned = note("Pinned plan", minutesAgo: 600)
+        pinned.isPinnedNote = true
+        let recent = note("Recent", minutesAgo: 1)
+        var space = Space(name: "S", profileID: UUID())
+        space.tabs = [recent, pinned]
+        let groups = LibraryNotes.groups(LibraryNotes.items(in: [space]))
+        #expect(groups.first?.title == "Pinned")
+        #expect(groups.first?.items.map(\.id) == [pinned.id])
+        #expect(groups.dropFirst().flatMap(\.items).map(\.id) == [recent.id])
+        #expect(LibraryNotes.groups(LibraryNotes.items(in: [Space(name: "E", profileID: UUID())])).isEmpty)
+    }
 }

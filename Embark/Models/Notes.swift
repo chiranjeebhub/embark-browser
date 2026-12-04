@@ -50,6 +50,13 @@ enum LibraryNotes {
         var preview: String { LibraryNotes.preview(of: tab.note ?? "") }
     }
 
+    /// Pinned notes first, under "Pinned", then the rest by day.
+    static func groups(_ items: [Item], now: Date = .now) -> [(title: String, items: [Item])] {
+        let pinned = items.filter { $0.tab.isPinnedNote == true }
+        let rest = items.filter { $0.tab.isPinnedNote != true }
+        return (pinned.isEmpty ? [] : [("Pinned", pinned)]) + LibraryGroups.grouped(rest, now: now) { $0.tab.lastActive }
+    }
+
     static func items(in spaces: [Space], matching query: String = "") -> [Item] {
         let query = query.trimmingCharacters(in: .whitespaces)
         return spaces.flatMap { space in

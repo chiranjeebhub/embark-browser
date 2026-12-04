@@ -489,6 +489,8 @@ private struct LibraryEmpty: View {
 
 /// A row's flat card, lighter under the pointer.
 private struct LibraryRowBackground: ViewModifier {
+    /// The row that's open: lit up like the rail's chosen section, with no outline.
+    var isSelected = false
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
@@ -497,7 +499,9 @@ private struct LibraryRowBackground: ViewModifier {
             .padding(8)
             .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
+                    .fill(isSelected ? Color.white.opacity(colorScheme == .dark ? 0.2 : 0.55)
+                          : hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
+                    .shadow(color: .black.opacity(isSelected ? 0.12 : 0), radius: 3, y: 1)
             }
             .contentShape(.rect)
             .onHover { hovering = $0 }
@@ -617,10 +621,13 @@ private struct LibraryNotesList: View {
                              detail: query.isEmpty ? "Notes you write in any space show up here. Make one with New Note or ⌃N."
                                                    : "No note mentions “\(query)”.")
             } else {
-                LibraryGroupedList(groups: LibraryGroups.grouped(notes) { $0.tab.lastActive }) { note in
+                LibraryGroupedList(groups: LibraryNotes.groups(notes)) { note in
                     LibraryNoteRow(note: note, isSelected: note.id == store.libraryNoteID)
                         .onTapGesture { store.libraryNoteID = note.id }
                         .contextMenu {
+                            Button(note.tab.isPinnedNote == true ? "Unpin Note" : "Pin Note") {
+                                withAnimation(.snappy(duration: 0.2)) { store.togglePinnedNote(note.id) }
+                            }
                             Button("Show in Space") { showInSpace(note) }
                             Divider()
                             Button("Delete Note", role: .destructive) {
@@ -661,7 +668,13 @@ private struct LibraryNoteRow: View {
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.primary.opacity(0.08)))
             VStack(alignment: .leading, spacing: 3) {
-                Text(note.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(note.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    if note.tab.isPinnedNote == true {
+                        Spacer(minLength: 0)
+                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.primary.opacity(0.5))
+                    }
+                }
                 if !note.preview.isEmpty {
                     Text(note.preview).font(.system(size: 12)).foregroundStyle(.primary.opacity(0.65)).lineLimit(2)
                 }
@@ -677,13 +690,7 @@ private struct LibraryNoteRow: View {
             }
             Spacer(minLength: 0)
         }
-        .modifier(LibraryRowBackground())
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 1.5)
-            }
-        }
+        .modifier(LibraryRowBackground(isSelected: isSelected))
     }
 }
 

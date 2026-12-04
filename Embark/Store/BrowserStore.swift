@@ -233,6 +233,27 @@ final class BrowserStore {
         return tab.id
     }
 
+    /// Pins a note to the top of the Library's Notes, or unpins it.
+    func togglePinnedNote(_ id: BrowserTab.ID) {
+        guard let space = spaces.first(where: { space in space.tabs.contains { $0.id == id && $0.isNote } }) else { return }
+        updateSpace(space.id) { space in
+            guard let i = space.tabs.firstIndex(where: { $0.id == id }) else { return }
+            space.tabs[i].isPinnedNote = space.tabs[i].isPinnedNote == true ? nil : true
+        }
+    }
+
+    /// Removes a note that was never written in (a Quick Note closed empty), leaving no trace.
+    func discardEmptyNote(_ id: BrowserTab.ID) {
+        guard let space = spaces.first(where: { space in
+            space.tabs.contains { $0.id == id && $0.isNote && ($0.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }) else { return }
+        updateSpace(space.id) { space in
+            space.tabs.removeAll { $0.id == id }
+            if space.selectedTabID == id { space.selectedTabID = space.tabs.first { $0.isUnloaded != true }?.id }
+        }
+        if libraryNoteID == id { libraryNoteID = nil }
+    }
+
     /// Deletes a note from whichever space has it. It goes to that space's archived tabs, so it
     /// can be brought back.
     func deleteNote(_ id: BrowserTab.ID) {
