@@ -5,44 +5,73 @@ extension PreferenceKey {
     static let hasSeenWelcome = "hasSeenWelcome"
 }
 
-/// The welcome shown the first time Embark opens: what it is, bringing things over from
-/// another browser, a look for the first space, and the few keys worth knowing.
+/// The welcome shown the first time Kite opens. It fills the window, one thing at a time:
+/// hello, bring your things over, become the default browser, pick a color, a short tour of
+/// what's different, and off you go.
 enum Welcome {
     enum Step: Int, CaseIterable, Identifiable {
-        case hello, bringOver, look, keys
+        case hello, bringOver, defaultBrowser, look, tour, ready
 
         var id: Int { rawValue }
 
         var title: String {
             switch self {
-            case .hello: "Welcome to Kite"
-            case .bringOver: "Make it yours"
-            case .look: "Pick a look"
-            case .keys: "A few keys to know"
+            case .hello: "A browser that gets out of your way."
+            case .bringOver: "Bring your things with you"
+            case .defaultBrowser: "Open every link in Kite"
+            case .look: "Make it feel like yours"
+            case .tour: "A few things work differently"
+            case .ready: "You're ready to fly"
             }
         }
 
         var detail: String {
             switch self {
-            case .hello: "A calmer browser for the Mac. Tabs live in a sidebar, spaces keep work and life apart, and each profile has its own logins."
-            case .bringOver: "Bring your bookmarks over and have links from other apps open here. Both can wait: they're in Settings too."
-            case .look: "Every space has its own colors. Drag the dots to tint this one; you can change it any time from the space's menu."
-            case .keys: "Everything else is in the menus, and in Settings you can change any shortcut."
+            case .hello: "Welcome to Kite."
+            case .bringOver: "Bookmarks from Chrome, Brave, Edge or Safari land in a space you choose. Your old browser stays exactly as it is."
+            case .defaultBrowser: "Links you click in Mail, Slack and everywhere else open here. macOS asks you to confirm once."
+            case .look: "Every space has its own colors, so you always know where you are. Drag the dot, or pick one below."
+            case .tour: "Tabs sit down the side, and most things are one shortcut away."
+            case .ready: "Press the shortcut below any time to search, open a page or run a command."
             }
         }
 
         var next: Step? { Step(rawValue: rawValue + 1) }
         var previous: Step? { Step(rawValue: rawValue - 1) }
+
+        /// Steps between the hello and the send-off are counted: "2 of 4".
+        var position: (index: Int, count: Int)? {
+            let counted: [Step] = [.bringOver, .defaultBrowser, .look, .tour]
+            return counted.firstIndex(of: self).map { ($0 + 1, counted.count) }
+        }
     }
 
-    /// The keys shown on the last step.
-    static let keys: [(command: ShortcutCommand, detail: String)] = [
-        (.newTab, "Search, open a page or run a command"),
-        (.toggleSidebar, "Hide the sidebar for a full-width page"),
-        (.newSplit, "Two pages side by side"),
-        (.capture, "A picture of the page, or part of it"),
-        (.library, "Downloads, media, spaces and archived tabs"),
+    /// The part of the browser a tour stop points at.
+    enum Part: Equatable {
+        case sidebar, spaces, commandBar, split
+    }
+
+    /// The tour's stops, each with the command whose shortcut it shows.
+    struct Stop: Identifiable, Equatable {
+        let part: Part
+        let title: String
+        let detail: String
+        let command: ShortcutCommand?
+        var id: String { title }
+    }
+
+    static let tour: [Stop] = [
+        Stop(part: .sidebar, title: "Tabs live in the sidebar", detail: "Favorites on top, folders for what you keep, today's tabs below. Hide it all for a full-width page.", command: .toggleSidebar),
+        Stop(part: .commandBar, title: "One bar does everything", detail: "Search, open a page, switch tabs or run a command.", command: .newTab),
+        Stop(part: .spaces, title: "Spaces keep things apart", detail: "Work, personal, a side project: each with its own tabs, colors and logins. Swipe with two fingers to switch.", command: .nextSpace),
+        Stop(part: .split, title: "Two pages, side by side", detail: "Open a split to read and write at once.", command: .newSplit),
     ]
+
+    /// Which stop the tour is on `elapsed` seconds in, moving on every `interval` and going round.
+    static func stopIndex(elapsed: TimeInterval, interval: TimeInterval = 3.2) -> Int {
+        guard interval > 0, elapsed > 0 else { return 0 }
+        return Int(elapsed / interval) % tour.count
+    }
 
     /// Only a browser opened for the first time gets the welcome. Someone updating from an
     /// earlier version, who has spaces saved already, goes straight to their tabs.

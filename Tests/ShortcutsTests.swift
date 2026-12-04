@@ -51,9 +51,15 @@ struct ShortcutsTests {
         #expect(Welcome.isFirstRun(seen: false, isFirstLaunch: true))
         #expect(!Welcome.isFirstRun(seen: true, isFirstLaunch: true))
         #expect(!Welcome.isFirstRun(seen: false, isFirstLaunch: false))
-        #expect(Welcome.Step.hello.previous == nil && Welcome.Step.keys.next == nil)
-        // Its keys show whatever the commands' shortcuts are.
-        #expect(Welcome.keys.allSatisfy { ShortcutMap().shortcut(for: $0.command) != nil })
+        #expect(Welcome.Step.hello.previous == nil && Welcome.Step.ready.next == nil)
+        #expect(Welcome.Step.hello.position == nil && Welcome.Step.ready.position == nil)
+        #expect(Welcome.Step.bringOver.position.map { [$0.index, $0.count] } == [1, 4])
+        #expect(Welcome.Step.tour.position.map { [$0.index, $0.count] } == [4, 4])
+        // The tour shows whatever its commands' shortcuts are, and goes round by itself.
+        #expect(Welcome.tour.allSatisfy { stop in stop.command.map { ShortcutMap().shortcut(for: $0) != nil } ?? true })
+        #expect(Welcome.stopIndex(elapsed: 0) == 0)
+        #expect(Welcome.stopIndex(elapsed: 3.3) == 1)
+        #expect(Welcome.stopIndex(elapsed: 3.2 * Double(Welcome.tour.count) + 0.1) == 0)
     }
 
     @Test func aNoteIsNamedByItsFirstLineAndIsNeverArchived() {
