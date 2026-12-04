@@ -91,8 +91,17 @@ private struct SettingsSidebar: View {
                 VStack(spacing: 2) {
                     let panes = SettingsPane.allCases.filter { !$0.isFooter }
                     ForEach(Array(panes.enumerated()), id: \.element) { index, pane in
-                        // A little space where a new group starts.
-                        if index > 0, panes[index - 1].group != pane.group { Color.clear.frame(height: 12) }
+                        // Each group starts with its name, a little apart from the one above.
+                        if index == 0 || panes[index - 1].group != pane.group, let title = pane.groupTitle {
+                            Text(title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 8)
+                                .padding(.top, index == 0 ? 0 : 14)
+                                .padding(.bottom, 3)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         row(pane)
                     }
                 }

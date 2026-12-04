@@ -86,6 +86,16 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .updates, .about: 3
         }
     }
+
+    /// The label over the sidebar group this page starts; nil for the footer.
+    var groupTitle: String? {
+        switch group {
+        case 0: "Browser"
+        case 1: "Accounts"
+        case 2: "Privacy & Security"
+        default: nil
+        }
+    }
 }
 
 // MARK: - Search
