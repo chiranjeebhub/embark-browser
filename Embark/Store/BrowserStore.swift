@@ -180,6 +180,21 @@ final class BrowserStore {
         }
     }
 
+    /// Pages that just left the screen were in use until now (see `TabSleep`).
+    func markSeen(_ ids: Set<BrowserTab.ID>) {
+        guard !ids.isEmpty else { return }
+        let now = Date.now
+        for s in spaces.indices where spaces[s].tabs.contains(where: { ids.contains($0.id) })
+            || spaces[s].favorites.contains(where: { $0.tab.map { ids.contains($0.id) } ?? false }) {
+            updateSpace(spaces[s].id) { space in
+                for i in space.tabs.indices where ids.contains(space.tabs[i].id) { space.tabs[i].lastActive = now }
+                for i in space.favorites.indices where space.favorites[i].tab.map({ ids.contains($0.id) }) ?? false {
+                    space.favorites[i].tab?.lastActive = now
+                }
+            }
+        }
+    }
+
     // MARK: Tabs
 
     @discardableResult

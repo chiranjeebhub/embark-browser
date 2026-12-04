@@ -378,15 +378,14 @@ final class PagePool: BrowserPageDelegate {
         page.close()
     }
 
-    /// Closes pages for tabs untouched for `idle` seconds, except the visible ones and the
-    /// ones playing something.
-    func sleepIdle(spaces: [Space], visible: Set<BrowserTab.ID>, idle: TimeInterval) {
-        let cutoff = Date.now.addingTimeInterval(-idle)
-        let keep = visible.union(playingTabs)
-        for tab in spaces.flatMap(\.tabs) where tab.lastActive < cutoff && !keep.contains(tab.id) {
+    /// Closes pages to save memory (see `TabSleep`), except the visible ones, the ones
+    /// playing something and the ones on screen in another window.
+    func sleepIdle(spaces: [Space], visible: Set<BrowserTab.ID>, limits: TabSleep.Limits) {
+        for id in TabSleep.pagesToSleep(in: spaces, keeping: visible.union(playingTabs), limits: limits) {
+            guard pages[id] != nil else { continue }
             // On screen in another window (not one that's minimized or hidden).
-            if let window = pages[tab.id]?.view.window, window.isVisible, !window.isMiniaturized { continue }
-            close(tab.id)
+            if let window = pages[id]?.view.window, window.isVisible, !window.isMiniaturized { continue }
+            close(id)
         }
     }
 

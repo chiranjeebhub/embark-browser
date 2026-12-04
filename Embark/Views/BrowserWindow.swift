@@ -102,7 +102,13 @@ struct BrowserWindow: View {
             pool.exitFullscreen()
         }
         .onChange(of: store.selectedTab?.id) { if pool.findTabID != nil { pool.closeFind() } }
-        .onChange(of: visibleTabIDs) { old, new in pool.tabsLeftScreen(old.subtracting(new)) }
+        .onChange(of: visibleTabIDs) { old, new in
+            let left = old.subtracting(new)
+            pool.tabsLeftScreen(left)
+            // A page counts as used until it leaves the screen, not just when it was picked, so
+            // one read for an hour isn't put to sleep the moment you switch spaces.
+            store.markSeen(left)
+        }
         .onChange(of: store.isSidebarVisible) { hidePeek?.cancel(); isPeeking = false; isPointerOverPeek = false }
         // While peeking, the card draws its own traffic lights (see CardTrafficLights). With the
         // sidebar on the right they stay above the page.
@@ -139,7 +145,7 @@ struct BrowserWindow: View {
         .task { await sleepIdleTabs() }
         .onChange(of: pool.memoryPressureEvents) {
             // macOS is short of memory: tabs sleep after a few minutes instead of half an hour.
-            pool.sleepIdle(spaces: store.spaces, visible: visibleTabIDs, idle: pool.isMemoryCritical ? 60 : 5 * 60)
+            pool.sleepIdle(spaces: store.spaces, visible: visibleTabIDs, limits: pool.isMemoryCritical ? .critical : .pressure)
         }
         .onAppear { installSidebarShortcut(); MenuTracking.start() }
         .onAppear { Perf.reach(.windowShown) }
@@ -386,7 +392,7 @@ struct BrowserWindow: View {
     private func sleepIdleTabs() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(60))
-            pool.sleepIdle(spaces: store.spaces, visible: visibleTabIDs, idle: 30 * 60)
+            pool.sleepIdle(spaces: store.spaces, visible: visibleTabIDs, limits: .normal)
             for id in store.archiveIdleTabs(keeping: visibleTabIDs.union(pool.playingTabs)) { pool.close(id) }
         }
     }
