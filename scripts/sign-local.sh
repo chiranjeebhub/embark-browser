@@ -145,8 +145,13 @@ FINAL_APP_ENTITLEMENTS="$WORK/Kite.entitlements"
 cp "$APP_ENTITLEMENTS" "$FINAL_APP_ENTITLEMENTS"
 if [ "$HAS_ICLOUD_PROFILE" -ne 1 ]; then
   for key in com.apple.developer.icloud-services com.apple.developer.icloud-container-identifiers com.apple.developer.ubiquity-container-identifiers; do
-    plutil -remove "$key" "$FINAL_APP_ENTITLEMENTS" 2>/dev/null || true
+    # PlistBuddy (not plutil -remove): plutil treats the dots in these keys as a key path.
+    /usr/libexec/PlistBuddy -c "Delete :$key" "$FINAL_APP_ENTITLEMENTS" 2>/dev/null || true
   done
+  if grep -qE 'com\.apple\.developer\.(icloud|ubiquity)' "$FINAL_APP_ENTITLEMENTS"; then
+    echo "Error: failed to strip iCloud entitlements; the app would be rejected at launch." >&2
+    exit 1
+  fi
   if [ "$MODE" = "devid" ]; then
     echo "Warning: No Direct provisioning profile authorizing $ICLOUD_CONTAINER found; signing without iCloud entitlements."
   fi
