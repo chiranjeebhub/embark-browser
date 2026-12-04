@@ -98,6 +98,10 @@ jobs:
           ZIP="Kite-$VERSION.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+          # The zip is what installed copies update from; the disk image is the first download.
+          DMG="Kite-$VERSION.dmg"
+          scripts/make-dmg.sh "$APP" "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
 
       - name: Sign update and write appcast
         env:
@@ -119,10 +123,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" "$ZIP" appcast.xml \
+          gh release create "v$VERSION" "$DMG" "$ZIP" appcast.xml \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Embark $VERSION" \
+            --title "Kite $VERSION" \
             --generate-notes
 
       - name: Upload build log
