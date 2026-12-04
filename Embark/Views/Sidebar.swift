@@ -1707,6 +1707,8 @@ private struct BottomBar: View {
         ZStack {
             HStack(spacing: 0) {
                 DownloadsButton()
+                    // In from the edge as far as + is on the other side, so the bar is balanced.
+                    .padding(.leading, Self.plusTrailingInset)
                 Spacer(minLength: 8)
                 Button { withAnimation(.snappy(duration: 0.18)) { showsNewMenu.toggle() } } label: {
                     // An ✕ while the menu is open, as in Arc.
