@@ -17,7 +17,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-REPO="${REPO:-chiranjeebhub/embark-browser}"
+REPO="${REPO:-chiranjeebhub/kite}"
 SPARKLE_VERSION=2.9.6
 ACCOUNT=dev.embark.browser
 NOTARY_PROFILE="${NOTARY_PROFILE:-kite-notary}"

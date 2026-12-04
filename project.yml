@@ -26,7 +26,7 @@ settings:
     # Automatic updates. The appcast is published with each GitHub release
     # (.github/workflows/release.yml). The public key is the one scripts/setup-updates.sh
     # prints; while it's empty, the updater stays off.
-    SPARKLE_FEED_URL: https://github.com/chiranjeebhub/embark-browser/releases/latest/download/appcast.xml
+    SPARKLE_FEED_URL: https://github.com/chiranjeebhub/kite/releases/latest/download/appcast.xml
     SPARKLE_PUBLIC_KEY: "d9qwOK7/PjRt6MvfSb3Y4N1A517HdHxTOkfSdQwKTUg="
   configs:
     Release:

@@ -48,7 +48,7 @@ struct UpdatesSettings: View {
                     .padding(.top, 18)
                     .padding(.bottom, 8)
                 Link("Download Kite from GitHub",
-                     destination: URL(string: "https://github.com/chiranjeebhub/embark-browser/releases/latest")!)
+                     destination: URL(string: "https://github.com/chiranjeebhub/kite/releases/latest")!)
             }
         }
         .onAppear { updater.start() }

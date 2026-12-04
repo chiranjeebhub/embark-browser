@@ -19,9 +19,9 @@ struct AboutSettings: View {
                 .id("Version")
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    link("Source on GitHub", "https://github.com/chiranjeebhub/embark-browser")
-                    link("MIT License", "https://github.com/chiranjeebhub/embark-browser/blob/main/LICENSE")
-                    link("Report a problem", "https://github.com/chiranjeebhub/embark-browser/issues")
+                    link("Source on GitHub", "https://github.com/chiranjeebhub/kite")
+                    link("MIT License", "https://github.com/chiranjeebhub/kite/blob/main/LICENSE")
+                    link("Report a problem", "https://github.com/chiranjeebhub/kite/issues")
                 }
             }
             .padding(.top, 22)

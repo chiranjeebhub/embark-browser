@@ -4,7 +4,7 @@ Embark is a web browser, so security bugs matter. Please don't report them in pu
 
 ## Reporting a vulnerability
 
-Use [private vulnerability reporting](https://github.com/chiranjeebhub/embark-browser/security/advisories/new)
+Use [private vulnerability reporting](https://github.com/chiranjeebhub/kite/security/advisories/new)
 on GitHub. Include what you found, how to reproduce it, and which engine (WebKit or Chromium)
 and macOS version you used. You'll get a reply as soon as the maintainer can look at it.
 

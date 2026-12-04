@@ -18,7 +18,7 @@ if [ -n "$DELTAS_XML" ]; then
   DELTAS="      <sparkle:deltas>
 $DELTAS_XML      </sparkle:deltas>"
 fi
-REPO_URL="https://github.com/chiranjeebhub/embark-browser"
+REPO_URL="https://github.com/chiranjeebhub/kite"
 
 if [ -n "$NOTES_HTML" ]; then
   DESCRIPTION="$NOTES_HTML<p><a href=\"$REPO_URL/releases/tag/v$VERSION\">Full release notes</a></p>"
