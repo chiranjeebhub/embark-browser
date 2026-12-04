@@ -197,8 +197,8 @@ private:
     CefString(&settings.cache_path) = [cacheRoot URLByAppendingPathComponent:@"Default"].path.UTF8String;
     // Our own keychain item for the cookie and password encryption key, instead of sharing
     // "Chromium Safe Storage" with a real Chromium install.
-    CefString(&settings.keychain_service_name) = "Embark Safe Storage";
-    CefString(&settings.keychain_account_name) = "Embark";
+    CefString(&settings.keychain_service_name) = "Kite Safe Storage";
+    CefString(&settings.keychain_account_name) = "Kite";
     // scripts/bench drives pages over the DevTools protocol, the same way it drives Chrome.
     // Only when launched with this variable set, and only on this Mac (127.0.0.1).
     if (const char *port = getenv("EMBARK_REMOTE_DEBUGGING_PORT")) {

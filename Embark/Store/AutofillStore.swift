@@ -20,7 +20,7 @@ final class AutofillStore {
     @ObservationIgnored private var addressesByProfile: [Profile.ID: [AutofillAddress]] = [:]
     @ObservationIgnored private var cardsByProfile: [Profile.ID: [AutofillCard]] = [:]
 
-    private nonisolated static let service = "Embark Autofill"
+    private nonisolated static let service = "Kite Autofill"
     private nonisolated static let addressPrefix = "address:"
     private nonisolated static let cardPrefix = "card:"
 
@@ -122,7 +122,7 @@ final class AutofillStore {
         if status == errSecItemNotFound {
             var item = query.merging(changes) { $1 }
             item[kSecAttrDescription as String] = kind
-            item[kSecAttrComment as String] = "Saved by Embark"
+            item[kSecAttrComment as String] = "Saved by Kite"
             if item[kSecValueData as String] == nil { item[kSecValueData as String] = Data() }
             status = SecItemAdd(item as CFDictionary, nil)
         }
@@ -135,7 +135,7 @@ final class AutofillStore {
     @discardableResult
     func save(_ address: AutofillAddress) -> Bool {
         guard let details = try? JSONEncoder().encode(address) else { return false }
-        let ok = write(account: Self.addressPrefix + address.id.uuidString, label: "Embark address: \(address.summary)",
+        let ok = write(account: Self.addressPrefix + address.id.uuidString, label: "Kite address: \(address.summary)",
                        kind: "Address", details: details, secret: nil)
         reload()
         return ok
@@ -163,7 +163,7 @@ final class AutofillStore {
             card.brand = CardNumber.brand(of: digits)
         }
         guard let details = try? JSONEncoder().encode(card) else { return false }
-        let ok = write(account: Self.cardPrefix + card.id.uuidString, label: "Embark card: \(card.title)", kind: "Payment card",
+        let ok = write(account: Self.cardPrefix + card.id.uuidString, label: "Kite card: \(card.title)", kind: "Payment card",
                        details: details, secret: number.map { Data(CardNumber.digits($0).utf8) })
         reload()
         return ok

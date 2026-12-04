@@ -57,7 +57,7 @@ final class AppUpdater: NSObject {
         do {
             try updater.start()
         } catch {
-            NSLog("Embark: updater didn't start: \(error.localizedDescription)")
+            NSLog("Kite: updater didn't start: \(error.localizedDescription)")
             status = .failed(error.localizedDescription)
             return
         }

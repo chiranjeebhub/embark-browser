@@ -93,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if ENGINE_CEF
         CEFEngine.clearDataBeforeLaunch()
         if !EMBCEFRuntime.start(withCacheRoot: CEFEngine.cacheRoot) {
-            NSLog("Embark: Chromium failed to start")
+            NSLog("Kite: Chromium failed to start")
         }
         EMBCEFRuntime.setBlocksThirdPartyCookies(UserDefaults.standard.bool(forKey: PreferenceKey.blocksThirdPartyCookies))
         ContentBlocker.shared.start()

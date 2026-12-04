@@ -148,7 +148,7 @@ enum PageScripts {
     private static func resource(_ name: String) -> String {
         guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8) else {
-            NSLog("Embark: \(name).js is missing from the app")
+            NSLog("Kite: \(name).js is missing from the app")
             return ""
         }
         return source

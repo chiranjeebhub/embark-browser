@@ -126,7 +126,7 @@ final class PasswordStore {
             item[kSecValueData as String] = data
             item[kSecAttrProtocol as String] = kSecAttrProtocolHTTPS
             item[kSecAttrLabel as String] = host
-            item[kSecAttrComment as String] = "Saved by Embark"
+            item[kSecAttrComment as String] = "Saved by Kite"
             status = SecItemAdd(item as CFDictionary, nil)
         }
         return status == errSecSuccess
