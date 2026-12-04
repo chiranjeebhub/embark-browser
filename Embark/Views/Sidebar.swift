@@ -739,7 +739,8 @@ private struct FavoritesGrid: View {
         .overlay(alignment: .topTrailing) {
             FavoriteBadgeOverlay(favorite: favorite)
         }
-        .modifier(FavoriteHoverCard(favorite: favorite))
+        // No card on hover; the name is still there for VoiceOver.
+        .accessibilityLabel(favorite.tab?.displayTitle ?? favorite.title)
         .onDrag { SidebarDrag.favorite(favorite.id).itemProvider(pool: pool) }
         .contextMenu {
             Button("Remove from Favorites", role: .destructive) {
@@ -1555,55 +1556,6 @@ private struct TabRow: View {
     /// Every folder in the space, depth first, for the Add to Folder menu.
     private var folderChoices: [(folder: Folder, depth: Int)] {
         store.selectedSpace?.folderOutline() ?? []
-    }
-}
-
-/// Resting the pointer on a favorite shows a card with its page's title and address, and
-/// its unread count, as Arc's favorites do. It doesn't show during a drag.
-private struct FavoriteHoverCard: ViewModifier {
-    let favorite: Favorite
-    @Environment(BrowserStore.self) private var store
-    @State private var isHovering = false
-    @State private var showsCard = false
-
-    func body(content: Content) -> some View {
-        content
-            .onHover { hovering in
-                isHovering = hovering
-                if !hovering { showsCard = false }
-            }
-            .task(id: isHovering) {
-                guard isHovering else { return }
-                try? await Task.sleep(for: .milliseconds(650))
-                if isHovering && store.activeDrag == nil && !Task.isCancelled { showsCard = true }
-            }
-            .popover(isPresented: $showsCard, arrowEdge: .trailing) { card }
-    }
-
-    private var card: some View {
-        let page = favorite.tab
-        let title = page?.displayTitle ?? favorite.title
-        let url = page?.url ?? favorite.url
-        return HStack(alignment: .top, spacing: 12) {
-            FaviconView(url: url, size: 28)
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.06)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                Text(url.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? url.absoluteString)
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                if let count = page.flatMap({ PageBadge.unreadCount(inTitle: $0.title) }) {
-                    Label("\(count) unread", systemImage: "circle.fill")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.red)
-                        .labelStyle(.titleAndIcon).imageScale(.small)
-                        .padding(.top, 2)
-                } else if page == nil || page?.isUnloaded == true {
-                    Text("Not open").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 2)
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: 260, alignment: .leading)
     }
 }
 
