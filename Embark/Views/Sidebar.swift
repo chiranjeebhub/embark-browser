@@ -1796,20 +1796,26 @@ struct MenuCallout: Shape {
     var cornerRadius: CGFloat = 12
     private let halfWidth: CGFloat = 8
 
+    /// One outline, card and arrow together. (Two overlapping outlines drawn in opposite
+    /// directions cancel where they overlap, leaving a hairline between card and arrow.)
     func path(in rect: CGRect) -> Path {
-        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - Self.arrowHeight)
-        let tipX = min(max(rect.maxX - arrowFromTrailing, rect.minX + cornerRadius + halfWidth), rect.maxX - halfWidth - 2)
+        let bottom = rect.maxY - Self.arrowHeight
+        let tipX = min(max(rect.maxX - arrowFromTrailing, rect.minX + cornerRadius + halfWidth + 3),
+                       rect.maxX - halfWidth - 6)
         // The corner next to the arrow only as round as the room beside the arrow allows.
-        let nearCorner = max(min(cornerRadius, rect.maxX - (tipX + halfWidth)), 3)
-        var path = UnevenRoundedRectangle(cornerRadii: .init(topLeading: cornerRadius, bottomLeading: cornerRadius,
-                                                             bottomTrailing: nearCorner, topTrailing: cornerRadius),
-                                          style: .continuous).path(in: body)
-        // Soft shoulders and a slightly rounded tip, overlapping the card so no hairline shows.
-        path.move(to: CGPoint(x: tipX - halfWidth - 3, y: body.maxY - 1))
-        path.addQuadCurve(to: CGPoint(x: tipX - 1.6, y: rect.maxY - 1.2), control: CGPoint(x: tipX - halfWidth + 1, y: body.maxY))
-        path.addQuadCurve(to: CGPoint(x: tipX + 1.6, y: rect.maxY - 1.2), control: CGPoint(x: tipX, y: rect.maxY + 0.4))
-        path.addQuadCurve(to: CGPoint(x: min(tipX + halfWidth + 3, rect.maxX - nearCorner), y: body.maxY - 1),
-                          control: CGPoint(x: tipX + halfWidth - 1, y: body.maxY))
+        let near = max(min(cornerRadius, rect.maxX - (tipX + halfWidth + 3)), 3)
+        let r = cornerRadius
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: bottom), radius: r)
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: bottom), tangent2End: CGPoint(x: rect.minX, y: bottom), radius: near)
+        // The arrow: soft shoulders into a slightly rounded tip.
+        path.addLine(to: CGPoint(x: tipX + halfWidth + 3, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: tipX + 1.6, y: rect.maxY - 1.2), control: CGPoint(x: tipX + halfWidth - 1, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: tipX - 1.6, y: rect.maxY - 1.2), control: CGPoint(x: tipX, y: rect.maxY + 0.4))
+        path.addQuadCurve(to: CGPoint(x: tipX - halfWidth - 3, y: bottom), control: CGPoint(x: tipX - halfWidth + 1, y: bottom))
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: bottom), tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: r)
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: r)
         path.closeSubpath()
         return path
     }
