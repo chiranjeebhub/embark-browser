@@ -199,3 +199,36 @@ extension Space {
         return unloaded
     }
 }
+
+/// The panel that floats beside a sidebar folder, as in Arc: a search field over every tab in
+/// the folder, most recently used first, each with how long ago that was.
+enum FolderPeek {
+    /// The tabs in the folder and its subfolders that match what's typed (in the title or the
+    /// address), most recently used first.
+    static func tabs(in space: Space, folder: Folder.ID, query: String = "") -> [BrowserTab] {
+        let ids = Set(space.tabIDs(under: folder))
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return space.tabs
+            .filter { ids.contains($0.id) }
+            .filter { tab in
+                query.isEmpty || tab.displayTitle.localizedCaseInsensitiveContains(query)
+                    || (!tab.isNote && tab.url.absoluteString.localizedCaseInsensitiveContains(query))
+            }
+            .sorted { $0.lastActive > $1.lastActive }
+    }
+
+    /// "Just now", "11 minutes ago", "17 hours ago", "3 days ago".
+    static func age(of date: Date, now: Date = .now) -> String {
+        let seconds = max(now.timeIntervalSince(date), 0)
+        func count(_ value: Double, _ unit: String) -> String {
+            let n = Int(value)
+            return "\(n) \(unit)\(n == 1 ? "" : "s") ago"
+        }
+        switch seconds {
+        case ..<60: return "Just now"
+        case ..<3600: return count(seconds / 60, "minute")
+        case ..<86400: return count(seconds / 3600, "hour")
+        default: return count(seconds / 86400, "day")
+        }
+    }
+}

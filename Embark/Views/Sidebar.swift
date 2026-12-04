@@ -1157,6 +1157,8 @@ private struct FolderRow: View {
     @State private var hovering = false
     @State private var draftName = ""
     @State private var confirmsDelete = false
+    /// The panel listing the folder's tabs, opened from its icon.
+    @State private var showsPeek = false
     @FocusState private var nameFocused: Bool
 
     private var isRenaming: Bool { store.renamingFolderID == folder.id }
@@ -1167,6 +1169,12 @@ private struct FolderRow: View {
                 .foregroundStyle(.primary.opacity(0.9))
                 // Dimmed while a drag hovering it is about to spring it open.
                 .opacity(isSpringTarget ? 0.45 : 1)
+                // The icon opens the folder's panel; the rest of the row opens the folder.
+                .contentShape(.rect)
+                .onTapGesture { if tabCount > 0 { showsPeek = true } else { toggle() } }
+                .popover(isPresented: $showsPeek, arrowEdge: .trailing) {
+                    FolderPeekPanel(folder: folder, isPresented: $showsPeek)
+                }
             if isRenaming {
                 TextField("Folder name", text: $draftName)
                     // Never keep a drag's payload if one is dropped into the field.
@@ -1224,6 +1232,8 @@ private struct FolderRow: View {
         .onKeyPress(.leftArrow) { setExpanded(false); return .handled }
         .onKeyPress(.rightArrow) { setExpanded(true); return .handled }
         .contextMenu {
+            Button("Search Folder…") { showsPeek = true }
+                .disabled(tabCount == 0)
             Button("Rename") { store.renamingFolderID = folder.id }
             Button("New Subfolder") { store.addFolder(in: folder.id) }
                 .disabled(depth + 1 >= Folder.maxDepth)
@@ -1829,6 +1839,82 @@ private struct MenuRow: View {
     }
 
     private var highlighted: Bool { hovering && isEnabled }
+}
+
+/// Arc's folder panel: a search field, then the folder's tabs, most recently used first, each
+/// with its icon, title and how long ago it was used. Click one, or press Return, to go to it.
+private struct FolderPeekPanel: View {
+    let folder: Folder
+    @Binding var isPresented: Bool
+    @Environment(BrowserStore.self) private var store
+    @State private var query = ""
+    @State private var highlighted = 0
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        let tabs = store.selectedSpace.map { FolderPeek.tabs(in: $0, folder: folder.id, query: query) } ?? []
+        VStack(spacing: 0) {
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                TextField("Search \(folder.name)…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .focused($searchFocused)
+                    .onSubmit { if tabs.indices.contains(highlighted) { open(tabs[highlighted]) } }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            Divider()
+            if tabs.isEmpty {
+                Text(query.isEmpty ? "No tabs in this folder" : "Nothing matches “\(query)”")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 22)
+            } else {
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                            FolderPeekRow(tab: tab, isHighlighted: index == highlighted)
+                                .onHover { if $0 { highlighted = index } }
+                                .onTapGesture { open(tab) }
+                        }
+                    }
+                    .padding(5)
+                }
+                .scrollIndicators(.never)
+                .frame(maxHeight: 330)
+            }
+        }
+        .frame(width: 300)
+        .onChange(of: query) { highlighted = 0 }
+        .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, max(tabs.count - 1, 0)); return .handled }
+        .onKeyPress(.upArrow) { highlighted = max(highlighted - 1, 0); return .handled }
+        .onAppear { searchFocused = true }
+    }
+
+    private func open(_ tab: BrowserTab) {
+        isPresented = false
+        store.selectTab(tab.id)
+    }
+}
+
+private struct FolderPeekRow: View {
+    let tab: BrowserTab
+    let isHighlighted: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            FaviconView(url: tab.url, size: 18).frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tab.displayTitle).font(.system(size: 13)).lineLimit(1)
+                Text(FolderPeek.age(of: tab.lastActive)).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(isHighlighted ? 0.1 : 0)))
+        .contentShape(.rect)
+    }
 }
 
 /// The site's own icon once a page has shown it, otherwise its first letter on a tile.

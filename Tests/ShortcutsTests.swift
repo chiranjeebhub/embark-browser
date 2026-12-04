@@ -78,4 +78,31 @@ struct ShortcutsTests {
         let old = Data(#"{"id":"\#(UUID().uuidString)","title":"A","url":"https://a.com","lastActive":0}"#.utf8)
         #expect((try? JSONDecoder().decode(BrowserTab.self, from: old))?.isNote == false)
     }
+
+    @Test func aFoldersPanelListsItsTabsNewestFirstAndSearchesThem() {
+        var space = Space(name: "Work", tint: .blue, profileID: UUID())
+        let docs = Folder(name: "Docs")
+        var sub = Folder(name: "Sub")
+        sub.parentID = docs.id
+        space.folders = [docs, sub]
+        let now = Date(timeIntervalSince1970: 100_000)
+        func tab(_ title: String, _ url: String, _ folder: Folder.ID?, ago: TimeInterval) -> BrowserTab {
+            var tab = BrowserTab(title: title, url: URL(string: url)!)
+            tab.folderID = folder
+            tab.lastActive = now.addingTimeInterval(-ago)
+            return tab
+        }
+        space.tabs = [tab("Old", "https://old.com", docs.id, ago: 3600), tab("New", "https://new.com", sub.id, ago: 60),
+                      tab("Loose", "https://loose.com", nil, ago: 1)]
+        #expect(FolderPeek.tabs(in: space, folder: docs.id).map(\.title) == ["New", "Old"])
+        #expect(FolderPeek.tabs(in: space, folder: sub.id).map(\.title) == ["New"])
+        #expect(FolderPeek.tabs(in: space, folder: docs.id, query: "OLD").map(\.title) == ["Old"])
+        #expect(FolderPeek.tabs(in: space, folder: docs.id, query: "new.com").map(\.title) == ["New"])
+        #expect(FolderPeek.tabs(in: space, folder: docs.id, query: "loose").isEmpty)
+        #expect(FolderPeek.age(of: now.addingTimeInterval(-20), now: now) == "Just now")
+        #expect(FolderPeek.age(of: now.addingTimeInterval(-60), now: now) == "1 minute ago")
+        #expect(FolderPeek.age(of: now.addingTimeInterval(-11 * 60), now: now) == "11 minutes ago")
+        #expect(FolderPeek.age(of: now.addingTimeInterval(-17 * 3600), now: now) == "17 hours ago")
+        #expect(FolderPeek.age(of: now.addingTimeInterval(-3 * 86400), now: now) == "3 days ago")
+    }
 }
