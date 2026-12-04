@@ -707,6 +707,22 @@ final class BrowserStore {
         return removed.pageIDs
     }
 
+    /// The profile only this space uses, which deleting the space can take with it.
+    func profileOnlyUsed(by space: Space) -> Profile? {
+        guard spaces(using: space.profileID).count == 1 else { return nil }
+        return profiles.first { $0.id == space.profileID && $0.isPrivate != true }
+    }
+
+    /// Deletes a space and, when no other space uses it, its profile. Returns the pages to
+    /// close and the profile whose data should be removed from disk.
+    func deleteSpaceAndProfile(_ id: Space.ID) -> (pages: [BrowserTab.ID], profile: Profile?) {
+        guard let space = spaces.first(where: { $0.id == id }) else { return ([], nil) }
+        let pages = deleteSpace(id)
+        // The last space can't be deleted; then its profile stays too.
+        guard !spaces.contains(where: { $0.id == id }) else { return (pages, nil) }
+        return (pages, deleteProfile(space.profileID))
+    }
+
     /// Archives every space's loose tabs not opened within Settings' "Archive tabs after".
     /// Returns them so their pages can be closed.
     func archiveIdleTabs(keeping visible: Set<BrowserTab.ID>) -> [BrowserTab.ID] {

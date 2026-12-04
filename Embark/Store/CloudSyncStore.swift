@@ -338,10 +338,12 @@ final class CloudSyncStore {
 
         let localSnapshot = CloudSync.capture(profiles: library.profiles, spaces: library.spaces, previous: baseline)
         let baselineURL = baselineURL
+        // A fresh install's starter spaces give way to the ones already in iCloud.
+        let adoptRemote = baseline == nil && library.isUntouchedSeed
 
         let outcome: Result<CloudSync.Snapshot, Error> = await Task.detached(priority: .utility) {
             do {
-                let merged = try Self.coordinatedMergeAndWrite(remoteURL: remoteURL, local: localSnapshot)
+                let merged = try Self.coordinatedMergeAndWrite(remoteURL: remoteURL, local: localSnapshot, adoptRemote: adoptRemote)
                 if let baselineData = try? JSONEncoder().encode(merged) {
                     try? baselineData.write(to: baselineURL, options: .atomic)
                 }
@@ -370,7 +372,7 @@ final class CloudSyncStore {
         }
     }
 
-    private nonisolated static func coordinatedMergeAndWrite(remoteURL: URL, local: CloudSync.Snapshot) throws -> CloudSync.Snapshot {
+    private nonisolated static func coordinatedMergeAndWrite(remoteURL: URL, local: CloudSync.Snapshot, adoptRemote: Bool = false) throws -> CloudSync.Snapshot {
         let fm = FileManager.default
         if fm.fileExists(atPath: remoteURL.path) {
             try? fm.startDownloadingUbiquitousItem(at: remoteURL)
@@ -386,7 +388,7 @@ final class CloudSyncStore {
             if let data = try? Data(contentsOf: url),
                let remote = try? JSONDecoder().decode(CloudSync.Snapshot.self, from: data) {
                 existingRemote = remote
-                merged = CloudSync.merge(local: merged, remote: remote)
+                merged = adoptRemote && !remote.spaces.isEmpty ? remote : CloudSync.merge(local: merged, remote: remote)
             }
             if let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !conflicts.isEmpty {
                 for version in conflicts {

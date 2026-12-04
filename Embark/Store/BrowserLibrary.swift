@@ -22,7 +22,7 @@ final class BrowserLibrary {
     init() {
         persists = true
         load()
-        if spaces.isEmpty { seed() }
+        if spaces.isEmpty { seed() } else { pruneDuplicateProfiles() }
         nonisolated(unsafe) let library = self
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             library.writeNow(waiting: true)
@@ -93,6 +93,23 @@ final class BrowserLibrary {
         }
         isLoading = false
         save(notifySync: false)
+        pruneDuplicateProfiles()
+    }
+
+    /// Whether this is still the starter Personal and Work spaces of a fresh install, with
+    /// nothing added yet: iCloud's spaces replace them instead of joining them.
+    var isUntouchedSeed: Bool {
+        guard let seededIDs, Set(profiles.map(\.id) + spaces.map(\.id)) == seededIDs else { return false }
+        return spaces.allSatisfy { $0.tabs.isEmpty && $0.favorites.isEmpty && $0.allFolders.isEmpty }
+    }
+
+    /// Removes profiles no space uses that share a name with another profile, left behind by
+    /// earlier installs each adding their own Personal and Work. A profile someone made and
+    /// named themselves stays, used or not.
+    func pruneDuplicateProfiles() {
+        let drop = Profile.leftoverDuplicates(profiles, spaces: spaces)
+        guard !drop.isEmpty else { return }
+        profiles.removeAll { drop.contains($0.id) }
     }
 
     /// Encoding and writing happen off the main thread, in order, so a big library (imported
@@ -111,6 +128,8 @@ final class BrowserLibrary {
 
     /// Nothing was saved yet when Embark opened: this is its first launch.
     private(set) var isFirstLaunch = false
+    /// The starter profiles' and spaces' ids, on a fresh install.
+    @ObservationIgnored private var seededIDs: Set<UUID>?
 
     private func seed() {
         isFirstLaunch = true
@@ -123,6 +142,7 @@ final class BrowserLibrary {
             Space(name: "Work", theme: ThemePreset.suggestions[0].theme, icon: SpaceIcon.pack("briefcase"), profileID: work.id),
         ]
         lastSelectedSpaceID = spaces.first?.id
+        seededIDs = Set(profiles.map(\.id) + spaces.map(\.id))
         isLoading = false
         save()
     }

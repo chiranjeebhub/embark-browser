@@ -225,3 +225,19 @@ enum SpaceTint: String, Codable, CaseIterable {
         }
     }
 }
+
+extension Profile {
+    /// Profiles no space uses that share a name with another profile, left behind by earlier
+    /// installs that each added their own Personal and Work. The first of each name is kept, so
+    /// a profile someone made and named themselves stays, used or not.
+    static func leftoverDuplicates(_ profiles: [Profile], spaces: [Space]) -> Set<Profile.ID> {
+        let used = Set(spaces.map(\.profileID))
+        var keptNames = Set(profiles.filter { used.contains($0.id) }.map { $0.name.lowercased() })
+        var drop = Set<Profile.ID>()
+        for profile in profiles where profile.isPrivate != true && !used.contains(profile.id) {
+            let name = profile.name.lowercased()
+            if keptNames.contains(name) { drop.insert(profile.id) } else { keptNames.insert(name) }
+        }
+        return drop
+    }
+}

@@ -339,11 +339,26 @@ private struct SpaceCard: View {
         .animation(.snappy(duration: 0.18), value: isDragging)
         .environment(\.colorScheme, scheme)
         .confirmationDialog("Delete “\(space.name)”?", isPresented: $confirmsDelete) {
-            Button("Delete Space", role: .destructive) {
-                for page in store.deleteSpace(space.id) { pool.close(page) }
+            if let profile = store.profileOnlyUsed(by: space) {
+                Button("Delete Space and “\(profile.name)” Profile", role: .destructive) {
+                    let removed = store.deleteSpaceAndProfile(space.id)
+                    for page in removed.pages { pool.close(page) }
+                    if let profile = removed.profile { pool.removeData(for: profile) }
+                }
+                Button("Delete Space, Keep Profile") {
+                    for page in store.deleteSpace(space.id) { pool.close(page) }
+                }
+            } else {
+                Button("Delete Space", role: .destructive) {
+                    for page in store.deleteSpace(space.id) { pool.close(page) }
+                }
             }
         } message: {
-            Text("Its tabs, folders and favorites are removed. Its profile and logins stay.")
+            if let profile = store.profileOnlyUsed(by: space) {
+                Text("Its tabs, folders and favorites are removed. No other space uses the “\(profile.name)” profile: delete it too to remove its logins, cookies and history.")
+            } else {
+                Text("Its tabs, folders and favorites are removed. Its profile and logins stay.")
+            }
         }
     }
 
