@@ -35,15 +35,15 @@ def draw(scale):
     points = []
     for i in range(201):
         t = i / 200
-        points.append((x0 + (x1 - x0) * t, y + 7 * scale * math.sin(t * math.pi * 7) * (1 - t ** 6)))
-    width = 5 * scale
-    d.line(points, fill=INK, width=width, joint="curve")
+        points.append((x0 + (x1 - x0) * t, y + 5 * scale * math.sin(t * math.pi * 10) * (1 - t ** 8)))
+    width = 3.5 * scale
+    d.line(points, fill=INK, width=round(width), joint="curve")
     for px_, py_ in (points[0], points[-1]):
         d.ellipse([px_ - width / 2, py_ - width / 2, px_ + width / 2, py_ + width / 2], fill=INK)
     tip = (x1 + 2 * scale, y)
-    for dy in (-15, 15):
-        end = (tip[0] - 17 * scale, tip[1] + dy * scale)
-        d.line([tip, end], fill=INK, width=width)
+    for dy in (-12, 12):
+        end = (tip[0] - 13 * scale, tip[1] + dy * scale)
+        d.line([tip, end], fill=INK, width=round(width))
         d.ellipse([end[0] - width / 2, end[1] - width / 2, end[0] + width / 2, end[1] + width / 2], fill=INK)
     d.ellipse([tip[0] - width / 2, tip[1] - width / 2, tip[0] + width / 2, tip[1] + width / 2], fill=INK)
 
@@ -51,7 +51,7 @@ def draw(scale):
     text = "Drag Kite to Applications"
     tw = d.textlength(text, font=title)
     # Kept clear of the bottom edge: Finder's path bar covers it for people who show one.
-    d.text(((w - tw) / 2, 334 * scale), text, font=title, fill=(255, 255, 255), anchor="lm")
+    d.text(((w - tw) / 2, 330 * scale), text, font=title, fill=(255, 255, 255), anchor="lm")
 
     # A little grain, as on Kite's themes.
     noise = Image.effect_noise((w, h), 10).convert("L")
