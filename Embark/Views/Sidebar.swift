@@ -1740,16 +1740,26 @@ private struct NewMenu: View {
     @Environment(BrowserStore.self) private var store
 
     var body: some View {
+        // Roomy rows with bold icons, as in Arc's + menu; the shortcuts are whatever they're
+        // set to in Settings.
         VStack(alignment: .leading, spacing: 2) {
-            MenuRow(icon: "plus.square.on.square", title: "New Space") { run { store.isCreatingSpace = true } }
-            MenuRow(icon: "folder.badge.plus", title: "New Folder", shortcut: "⌥⌘N") { run { store.addFolder() } }
-            Divider().padding(.vertical, 3)
-            MenuRow(icon: "rectangle.split.2x1", title: "New Split", shortcut: "⌃⇧=") { run { store.startNewSplit() } }
-            MenuRow(icon: "note.text", title: "New Note", shortcut: "⌃N") { run { store.newNote() } }
-            MenuRow(icon: "plus", title: "New Tab", shortcut: "⌘T") { run { store.isCommandBarOpen = true } }
+            row("plus.square.on.square", "New Space", nil) { store.isCreatingSpace = true }
+            row("folder", "New Folder", .newFolder) { store.addFolder() }
+            Divider().padding(.vertical, 5).padding(.horizontal, 6)
+            row("doc.text", "New Note", .newNote) { store.newNote() }
+            Divider().padding(.vertical, 5).padding(.horizontal, 6)
+            row("rectangle.split.2x1", "New Split", .newSplit) { store.startNewSplit() }
+            row("plus.square", "New Tab", .newTab) { store.isCommandBarOpen = true }
         }
-        .padding(6)
-        .frame(width: 230)
+        .padding(8)
+        .frame(width: 256)
+    }
+
+    @AppStorage(PreferenceKey.shortcuts) private var shortcutData = Data()
+
+    private func row(_ icon: String, _ title: String, _ command: ShortcutCommand?, action: @escaping () -> Void) -> some View {
+        let shortcut = command.flatMap { ShortcutMap(data: shortcutData).shortcut(for: $0) }?.keyCaps.joined(separator: " ")
+        return MenuRow(icon: icon, title: title, shortcut: shortcut, isLarge: true) { run(action) }
     }
 
     private func run(_ action: () -> Void) {
@@ -1764,33 +1774,58 @@ private struct MenuRow: View {
     var favicon: URL? = nil
     let title: String
     var shortcut: String? = nil
+    /// The + menu's rows: taller, with a bold icon and a soft highlight instead of the accent.
+    var isLarge = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 9) {
-                if let favicon {
-                    FaviconView(url: favicon, size: 16)
-                } else if let icon {
-                    Image(systemName: icon).frame(width: 18)
-                }
-                Text(title).lineLimit(1)
-                Spacer(minLength: 12)
-                if let shortcut {
-                    Text(shortcut).foregroundStyle(highlighted ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
-                }
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(isEnabled ? 1 : 0.35)))
-            .padding(.horizontal, 8)
-            .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 6).fill(highlighted ? Color.accentColor : .clear))
-            .contentShape(.rect)
+            if isLarge { large } else { compact }
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+
+    private var compact: some View {
+        HStack(spacing: 9) {
+            if let favicon {
+                FaviconView(url: favicon, size: 16)
+            } else if let icon {
+                Image(systemName: icon).frame(width: 18)
+            }
+            Text(title).lineLimit(1)
+            Spacer(minLength: 12)
+            if let shortcut {
+                Text(shortcut).foregroundStyle(highlighted ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(isEnabled ? 1 : 0.35)))
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 6).fill(highlighted ? Color.accentColor : .clear))
+        .contentShape(.rect)
+    }
+
+    private var large: some View {
+        HStack(spacing: 12) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: 26)
+            }
+            Text(title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 14)
+            if let shortcut {
+                Text(shortcut).font(.system(size: 13)).foregroundStyle(.secondary)
+            }
+        }
+        .foregroundStyle(.primary.opacity(isEnabled ? 1 : 0.35))
+        .padding(.horizontal, 10)
+        .frame(height: 38)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(highlighted ? 0.12 : 0)))
+        .contentShape(.rect)
+        .animation(.easeOut(duration: 0.1), value: highlighted)
     }
 
     private var highlighted: Bool { hovering && isEnabled }
