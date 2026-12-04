@@ -363,8 +363,8 @@ struct BrowserWindow: View {
                 }
             }
             .animation(.snappy(duration: 0.18), value: pool.findTabID)
-            // Loading glows around the page's edge, as in Arc.
-            .overlay { PageLoadingGlow(tabID: tab.id, cornerRadius: Self.pageCornerRadius) }
+            // A thin bar along the page's top edge while it loads.
+            .overlay(alignment: .top) { PageLoadingBar(tabID: tab.id) }
             .overlay(alignment: .top) {
                 if let notice = pool.zoomNotice, visibleTabIDs.contains(notice.tabID) {
                     Text(Zoom.percent(notice.factor))
@@ -626,34 +626,30 @@ private struct WindowBackground: View {
     }
 }
 
-/// While a page loads, a soft colored glow runs around the inside of the page card, as in Arc.
-/// It reads the progress itself, so loading redraws only the glow, not the window.
-private struct PageLoadingGlow: View {
+/// A thin bar along the page's top edge that fills as the page loads, then fades. It reads the
+/// progress itself, so each step redraws only the bar.
+private struct PageLoadingBar: View {
     let tabID: BrowserTab.ID
-    let cornerRadius: CGFloat
     @Environment(PagePool.self) private var pool
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var pulse = false
-
-    /// Arc's loading blue: deeper on light themes, brighter on dark ones.
-    private var color: Color {
-        colorScheme == .dark ? Color(red: 0.165, green: 0.714, blue: 0.965) : Color(red: 0.047, green: 0.314, blue: 1)
-    }
+    /// The last progress seen, so the bar fades out full instead of snapping back.
+    @State private var shown = 0.0
 
     var body: some View {
-        let isLoading = pool.loadingProgress[tabID] != nil
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 3)
-            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 10).blur(radius: 10)
-                .opacity(pulse ? 1 : 0.55)
+        let progress = pool.loadingProgress[tabID]
+        GeometryReader { geo in
+            Capsule()
+                .fill(Color.accentColor)
+                .frame(width: max(24, geo.size.width * shown), height: 2.5)
         }
-        .opacity(isLoading ? 1 : 0)
-        .animation(.easeOut(duration: isLoading ? 0.15 : 0.45), value: isLoading)
-        .onChange(of: isLoading, initial: true) { _, loading in
-            if loading {
-                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+        .frame(height: 2.5)
+        .opacity(progress == nil ? 0 : 1)
+        .animation(.easeOut(duration: progress == nil ? 0.35 : 0.1), value: progress == nil)
+        .onChange(of: progress, initial: true) { _, progress in
+            if let progress {
+                // A new load starts from the left; steps within one slide along.
+                if progress < shown { shown = progress } else { withAnimation(.smooth(duration: 0.25)) { shown = progress } }
             } else {
-                withAnimation(.easeOut(duration: 0.3)) { pulse = false }
+                withAnimation(.smooth(duration: 0.2)) { shown = 1 }
             }
         }
         .allowsHitTesting(false)
