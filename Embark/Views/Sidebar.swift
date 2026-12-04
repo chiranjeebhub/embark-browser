@@ -1693,6 +1693,7 @@ private struct SplitRow: View {
 private struct BottomBar: View {
     @Environment(BrowserStore.self) private var store
     @State private var showsNewMenu = false
+    private static let barHeight: CGFloat = 38
 
     var body: some View {
         // The spaces sit on the sidebar's center line whatever the buttons on either side
@@ -1702,9 +1703,12 @@ private struct BottomBar: View {
                 DownloadsButton()
                 Spacer(minLength: 8)
                 Button { withAnimation(.snappy(duration: 0.18)) { showsNewMenu.toggle() } } label: {
-                    Image(systemName: "plus").font(.system(size: 16))
+                    // An ✕ while the menu is open, as in Arc.
+                    Image(systemName: showsNewMenu ? "xmark" : "plus")
+                        .font(.system(size: showsNewMenu ? 14 : 16))
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .help("New")
+                .help(showsNewMenu ? "Close" : "New")
             }
             // When the glyphs don't fit, the other spaces shrink to dots, as in Arc.
             ViewThatFits(in: .horizontal) {
@@ -1737,20 +1741,24 @@ private struct BottomBar: View {
             .padding(.horizontal, 36)
         }
         .buttonStyle(SidebarIconButtonStyle())
-        .frame(height: 38)
+        .frame(height: Self.barHeight)
         // The + menu rises from the button inside the sidebar, as in Arc, instead of a
         // popover centered on it that hangs over the page.
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .bottomTrailing) {
             if showsNewMenu {
                 NewMenu(isPresented: $showsNewMenu)
                     .padding(.bottom, SidebarCallout.arrowHeight)
-                    .glassEffect(.regular, in: SidebarCallout(arrowFromTrailing: SidebarIconButtonStyle.size / 2 + 6))
+                    // Its own height, not the 38pt bar's the overlay offers it.
+                    .fixedSize()
+                    .glassEffect(.regular, in: SidebarCallout(arrowFromTrailing: SidebarIconButtonStyle.size / 2 + 3))
                     .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-                    // Its arrow over the + button's center, clear of the rounded corner.
-                    .offset(x: 6)
-                    .alignmentGuide(.top) { $0[.bottom] + 2 }
                     .dismissesOnOutsideClick { withAnimation(.snappy(duration: 0.15)) { showsNewMenu = false } }
                     .transition(.scale(scale: 0.94, anchor: .bottomTrailing).combined(with: .opacity))
+                    // Its arrow over the + button's center, clear of the rounded corner.
+                    .offset(x: 3)
+                    // Lifted off the bar's bottom edge by the bar's height: the arrow's tip
+                    // sits just above the + button.
+                    .padding(.bottom, Self.barHeight + 2)
             }
         }
         // Line the outer glyphs up with the side margins.
@@ -1763,7 +1771,7 @@ struct SidebarCallout: Shape {
     static let arrowHeight: CGFloat = 8
     /// The arrow's tip, measured from the card's trailing edge.
     var arrowFromTrailing: CGFloat
-    var cornerRadius: CGFloat = 12
+    var cornerRadius: CGFloat = 10
     private let halfWidth: CGFloat = 7
 
     func path(in rect: CGRect) -> Path {
