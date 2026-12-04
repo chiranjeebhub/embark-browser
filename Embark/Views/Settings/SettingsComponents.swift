@@ -1,7 +1,8 @@
 import SwiftUI
 
-// The building blocks every Settings page is made of: a page with a large header, sections
-// with a small label, and flat rows divided by hairlines. Nothing is boxed.
+// The building blocks every Settings page is made of: a page with a large header, then
+// sections, each a small label over a rounded card of rows divided by hairlines, as in System
+// Settings.
 
 extension EnvironmentValues {
     /// The title of a row picked from Settings search, lit up for a moment.
@@ -21,7 +22,7 @@ struct SettingsPage<Content: View>: View {
                     SettingsHeader(pane: pane)
                     content
                 }
-                .padding(.horizontal, 44)
+                .padding(.horizontal, 36)
                 .padding(.top, 34)
                 .padding(.bottom, 30)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -48,7 +49,7 @@ struct SettingsHeader: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            SettingsIconTile(pane: pane, size: 46)
+            SettingsIconTile(pane: pane, size: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(pane.title)
                     .font(.system(size: 24, weight: .bold))
@@ -62,7 +63,7 @@ struct SettingsHeader: View {
     }
 }
 
-/// A group of rows under a small label, with a hairline between rows and none after the last.
+/// A group of rows under a small label, on a rounded card, with a hairline between rows.
 struct SettingsSection<Content: View>: View {
     var title: String?
     @ViewBuilder var content: Content
@@ -75,20 +76,31 @@ struct SettingsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
-                Text(title.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.4)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 26)
-                    .padding(.bottom, 4)
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .padding(.leading, 4)
+                    .padding(.bottom, 8)
             }
-            Group(subviews: content) { rows in
-                ForEach(rows) { row in
-                    row
-                    if row.id != rows.last?.id { Divider() }
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: content) { rows in
+                    ForEach(rows) { row in
+                        row
+                        if row.id != rows.last?.id { Divider().opacity(0.6) }
+                    }
                 }
             }
+            .padding(.horizontal, 16)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.primary.opacity(0.045))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.07), lineWidth: 0.5)
+                    }
+            }
         }
+        .padding(.top, 22)
     }
 }
 
@@ -124,12 +136,13 @@ struct SettingRow<Leading: View, Control: View>: View {
             Spacer(minLength: 20)
             control
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 12)
         .background {
             if highlight == title {
                 RoundedRectangle(cornerRadius: 10)
                     .fill(Color.accentColor.opacity(0.14))
-                    .padding(.horizontal, -12)
+                    .padding(.horizontal, -10)
+                    .padding(.vertical, 2)
                     .transition(.opacity)
             }
         }

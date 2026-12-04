@@ -8,7 +8,7 @@ extension PreferenceKey {
 /// One page of Settings. To add a page, add a case here, its look below, and its view in
 /// `SettingsView.page(_:)`; its rows go in `SettingsSearch.index` so search finds them.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, profiles, sync, passwords, autofill, privacy, shortcuts, updates, about
+    case general, appearance, shortcuts, profiles, sync, passwords, autofill, privacy, updates, about
 
     var id: String { rawValue }
 
@@ -53,7 +53,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .privacy: "hand.raised.fill"
         case .shortcuts: "command"
         case .updates: "arrow.down"
-        case .about: "sailboat.fill"
+        case .about: "paperplane.fill"
         }
     }
 
@@ -75,6 +75,17 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     /// Shown in the sidebar after a gap, away from the pages you change things on.
     var isFooter: Bool { self == .updates || self == .about }
+
+    /// The sidebar's groups, with a little space between them: the browser itself, accounts
+    /// and what syncs, then what's kept private.
+    var group: Int {
+        switch self {
+        case .general, .appearance, .shortcuts: 0
+        case .profiles, .sync: 1
+        case .passwords, .autofill, .privacy: 2
+        case .updates, .about: 3
+        }
+    }
 }
 
 // MARK: - Search

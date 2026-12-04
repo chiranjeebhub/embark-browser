@@ -89,7 +89,12 @@ private struct SettingsSidebar: View {
 
             if search.trimmingCharacters(in: .whitespaces).isEmpty {
                 VStack(spacing: 2) {
-                    ForEach(SettingsPane.allCases.filter { !$0.isFooter }) { row($0) }
+                    let panes = SettingsPane.allCases.filter { !$0.isFooter }
+                    ForEach(Array(panes.enumerated()), id: \.element) { index, pane in
+                        // A little space where a new group starts.
+                        if index > 0, panes[index - 1].group != pane.group { Color.clear.frame(height: 12) }
+                        row(pane)
+                    }
                 }
                 Spacer()
                 VStack(spacing: 2) {
@@ -236,6 +241,21 @@ struct SettingsIconTile: View {
     var size: CGFloat = 22
 
     var body: some View {
+        if pane == .about {
+            // Kite's own icon, not a symbol.
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                // The icon art has a margin of its own; this lines it up with the other tiles.
+                .frame(width: size * 1.22, height: size * 1.22)
+                .frame(width: size, height: size)
+        } else {
+            tile
+        }
+    }
+
+    private var tile: some View {
         RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
             .fill(LinearGradient(colors: pane.colors, startPoint: .top, endPoint: .bottom))
             .overlay {

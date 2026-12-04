@@ -169,6 +169,10 @@ public:
             command_line->AppendSwitch("no-default-browser-check");
             command_line->AppendSwitch("enable-gpu-rasterization");
             command_line->AppendSwitch("enable-zero-copy");
+            // A copy with its own data folder (KITE_DATA_DIR: previews, benchmarks) never asks for
+            // the login keychain's "Kite Safe Storage" key; Chromium uses a stand-in instead.
+            const char *dataDir = getenv("KITE_DATA_DIR") ?: getenv("EMBARK_DATA_DIR");
+            if (dataDir && dataDir[0] != '\0') command_line->AppendSwitch("use-mock-keychain");
         }
     }
 

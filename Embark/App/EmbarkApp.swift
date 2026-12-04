@@ -154,6 +154,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Another Embark from the same bundle, e.g. launched from a second copy of the app.
     private static func otherRunningInstance() -> NSRunningApplication? {
+        // With its own data folder (KITE_DATA_DIR) a copy shares no Chromium locks, so it can
+        // run beside the usual one, e.g. to preview a build.
+        let env = ProcessInfo.processInfo.environment
+        if !(env["KITE_DATA_DIR"] ?? env["EMBARK_DATA_DIR"] ?? "").isEmpty { return nil }
         guard let bundleID = Bundle.main.bundleIdentifier else { return nil }
         let me = ProcessInfo.processInfo.processIdentifier
         return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)

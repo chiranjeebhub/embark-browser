@@ -79,7 +79,8 @@ TAG="v$VERSION"
 SHA="$(git rev-parse HEAD)"
 BUILD="$(git rev-list --count HEAD)"
 OUT_DIR="$ROOT/build/release"
-DERIVED="$ROOT/build/DerivedData"
+# ".noindex" keeps Spotlight from listing the build as a second Kite while it is made.
+DERIVED="$ROOT/build/DerivedData.noindex"
 TOOLS="$ROOT/build/sparkle-tools/$SPARKLE_VERSION"
 
 mkdir -p "$OUT_DIR" "$TOOLS"
