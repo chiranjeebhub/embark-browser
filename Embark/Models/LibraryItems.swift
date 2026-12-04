@@ -307,4 +307,34 @@ enum SpaceOutline {
         spaces[to].moveTabs([id], to: folder, before: anchor)
         return spaces
     }
+
+    /// Moves a folder, with its subfolders and their tabs and notes, to the top level of
+    /// another space's pinned folders. Tabs keep their order, ids and pages.
+    static func movingFolder(_ spaces: [Space], _ id: Folder.ID, to target: Space.ID) -> [Space] {
+        guard let from = spaces.firstIndex(where: { $0.folder(id) != nil }),
+              let to = spaces.firstIndex(where: { $0.id == target }), from != to else { return spaces }
+        var spaces = spaces
+        let folderIDs = Set(spaces[from].folderAndDescendants(id))
+        var moved = spaces[from].allFolders.filter { folderIDs.contains($0.id) }
+        for i in moved.indices where moved[i].id == id { moved[i].parentID = nil }
+        let tabs = spaces[from].tabs.filter { $0.folderID.map(folderIDs.contains) ?? false }
+        let tabIDs = Set(tabs.map(\.id))
+
+        spaces[from].folders = spaces[from].allFolders.filter { !folderIDs.contains($0.id) }
+        spaces[from].tabs.removeAll { tabIDs.contains($0.id) }
+        spaces[from].splits = spaces[from].splits?.compactMap { split in
+            var split = split
+            split.tabIDs.removeAll { tabIDs.contains($0) }
+            guard split.tabIDs.count >= 2 else { return nil }
+            split.evenOut()
+            return split
+        }
+        if let selected = spaces[from].selectedTabID, tabIDs.contains(selected) {
+            spaces[from].selectedTabID = spaces[from].tabs.first { $0.isUnloaded != true }?.id
+        }
+
+        spaces[to].folders = spaces[to].allFolders + moved
+        spaces[to].tabs.append(contentsOf: tabs)
+        return spaces
+    }
 }

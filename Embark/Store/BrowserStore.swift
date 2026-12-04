@@ -238,6 +238,44 @@ final class BrowserStore {
         return from.profileID != to.profileID
     }
 
+    /// What "Move to ▸ New Space…" carries into the space being made.
+    enum SpaceMove: Equatable {
+        case tabs([BrowserTab.ID])
+        case folder(Folder.ID)
+    }
+
+    /// Moved into the new space once the Create a Space form makes it; cleared if cancelled.
+    var pendingSpaceMove: SpaceMove?
+
+    /// Moves what's pending into `target`. Returns the pages whose profile changed.
+    func applyPendingSpaceMove(to target: Space.ID) -> [BrowserTab.ID] {
+        defer { pendingSpaceMove = nil }
+        switch pendingSpaceMove {
+        case .tabs(let ids): return moveTabs(ids, toSpace: target)
+        case .folder(let id): return moveFolder(id, toSpace: target)
+        case nil: return []
+        }
+    }
+
+    /// Moves tabs or notes to the top of another space's Today list. Returns those whose
+    /// profile changed: their pages load again signed in as the new space's profile.
+    @discardableResult
+    func moveTabs(_ ids: [BrowserTab.ID], toSpace target: Space.ID) -> [BrowserTab.ID] {
+        let anchor = spaces.first { $0.id == target }?.tabs.first { $0.folderID == nil && !ids.contains($0.id) }?.id
+        return ids.filter { moveTab($0, toSpace: target, folder: nil, before: anchor) }
+    }
+
+    /// Moves a folder, its subfolders and everything in them to another space. Returns the
+    /// tabs whose profile changed, so their pages load again as the new space's profile.
+    @discardableResult
+    func moveFolder(_ id: Folder.ID, toSpace target: Space.ID) -> [BrowserTab.ID] {
+        guard let from = spaces.first(where: { $0.folder(id) != nil }),
+              let to = spaces.first(where: { $0.id == target }), from.id != to.id else { return [] }
+        let tabIDs = from.tabIDs(under: id)
+        spaces = SpaceOutline.movingFolder(spaces, id, to: target)
+        return from.profileID == to.profileID ? [] : tabIDs
+    }
+
     /// Shows the Library (and the sidebar, if hidden), on a section if one is given.
     func openLibrary(_ section: LibrarySection? = nil) {
         if let section { librarySection = section }

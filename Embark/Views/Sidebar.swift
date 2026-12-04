@@ -1334,6 +1334,10 @@ private struct FolderRow: View {
             Button("New Subfolder") { store.addFolder(in: folder.id) }
                 .disabled(depth + 1 >= Folder.maxDepth)
             Divider()
+            MoveToSpaceMenu(item: .folder(folder.id)) { target in
+                for id in store.moveFolder(folder.id, toSpace: target) { pool.close(id) }
+            }
+            Divider()
             Button("Expand All") { withAnimation(.folderToggle) { store.setFoldersExpanded(true, under: folder.id) } }
             Button("Collapse All") { withAnimation(.folderToggle) { store.setFoldersExpanded(false, under: folder.id) } }
             Divider()
@@ -1520,6 +1524,11 @@ private struct TabRow: View {
             }
             if tab.folderID != nil {
                 Button("Remove from Folder") { store.moveTabs([tab.id], toFolder: nil) }
+            }
+            MoveToSpaceMenu(item: .tabs(markedTabs.count >= 2 ? markedTabs : [tab.id])) { target in
+                let ids = markedTabs.count >= 2 ? markedTabs : [tab.id]
+                for id in store.moveTabs(ids, toSpace: target) { pool.close(id) }
+                onMarkedUsed()
             }
             Button("Add to Favorites") { store.addFavorite(from: tab) }
             Button("Rename…") { store.renamingTabID = tab.id }
@@ -1906,6 +1915,62 @@ private struct SpaceGlyph: View {
 
     private var glyph: some View {
         SpaceIconView(icon: space.icon, name: space.name, size: 15)
+    }
+}
+
+/// "Move to": every space by its icon, the current one checked, then New Space…, as in Arc.
+/// Moving into a space with another profile reloads the pages signed in as that profile.
+private struct MoveToSpaceMenu: View {
+    let item: BrowserStore.SpaceMove
+    let move: (Space.ID) -> Void
+    @Environment(BrowserStore.self) private var store
+
+    var body: some View {
+        let current = store.selectedSpace?.id
+        Menu("Move to") {
+            Picker("Space", selection: Binding(get: { current }, set: { target in
+                guard let target, target != current, let space = store.spaces.first(where: { $0.id == target }) else { return }
+                withAnimation(.snappy(duration: 0.25)) { move(target) }
+                store.showToast("Moved to \(space.name)", symbol: "arrow.right.square")
+            })) {
+                ForEach(store.spaces) { space in
+                    Label { Text(space.name) } icon: { Image(nsImage: SpaceMenuIcon.image(for: space)) }
+                        .tag(Space.ID?.some(space.id))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Button("New Space…") {
+                store.pendingSpaceMove = item
+                store.isCreatingSpace = true
+            }
+        }
+    }
+}
+
+/// A space's icon drawn small for a menu. Line icons and letters follow the menu's text color;
+/// emoji keep theirs.
+@MainActor
+enum SpaceMenuIcon {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(for space: Space) -> NSImage {
+        let key = (space.icon ?? "") + "|" + String(space.name.prefix(1))
+        if let image = cache[key] { return image }
+        let renderer = ImageRenderer(content: SpaceIconView(icon: space.icon, name: space.name, size: 13)
+            .foregroundStyle(.black)
+            .frame(width: 16, height: 16))
+        renderer.scale = 2
+        let image = renderer.nsImage ?? NSImage()
+        if case .text(let text) = SpaceIcon.kind(of: space.icon),
+           text.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) {
+            image.isTemplate = false
+        } else {
+            image.isTemplate = true
+        }
+        cache[key] = image
+        return image
     }
 }
 

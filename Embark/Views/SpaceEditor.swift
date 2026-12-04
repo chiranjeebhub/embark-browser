@@ -4,6 +4,7 @@ import SwiftUI
 /// picked, so the space is previewed for real before it exists.
 struct CreateSpaceForm: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
     @State private var name = ""
     @State private var icon: String?
     /// Once an icon is picked by hand, typing the name stops suggesting one.
@@ -136,11 +137,17 @@ struct CreateSpaceForm: View {
 
     private func create() {
         guard !trimmedName.isEmpty else { return }
+        let movedFrom = store.selectedSpaceID
         store.addSpace(name: trimmedName, theme: theme.wrappedValue, icon: icon, profileID: profileID)
+        // "Move to ▸ New Space…": what was picked moves into the new space.
+        if let target = store.selectedSpaceID, target != movedFrom {
+            for id in store.applyPendingSpaceMove(to: target) { pool.close(id) }
+        }
         close()
     }
 
     private func close() {
+        store.pendingSpaceMove = nil
         store.draftTheme = nil
         store.isCreatingSpace = false
     }
