@@ -1694,6 +1694,12 @@ private struct BottomBar: View {
     @Environment(BrowserStore.self) private var store
     @State private var showsNewMenu = false
     private static let barHeight: CGFloat = 38
+    /// The menu's right edge, in from the bar's (which runs 5pt past the sidebar's margin).
+    private static let menuTrailingInset: CGFloat = 2
+    /// The + button, in from the bar's right edge.
+    private static let plusTrailingInset: CGFloat = 6
+    /// The arrow's tip, in from the menu's right edge: over the + button's center.
+    private static let arrowFromTrailing: CGFloat = plusTrailingInset + SidebarIconButtonStyle.size / 2 - menuTrailingInset
 
     var body: some View {
         // The spaces sit on the sidebar's center line whatever the buttons on either side
@@ -1712,11 +1718,13 @@ private struct BottomBar: View {
                             if showsNewMenu {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(.primary.opacity(0.16))
-                                    .frame(width: 30, height: 28)
+                                    .frame(width: 28, height: 28)
                             }
                         }
                 }
                 .help(showsNewMenu ? "Close" : "New")
+                // In from the sidebar's edge, so its tile (and the menu's arrow) clear it.
+                .padding(.trailing, Self.plusTrailingInset)
             }
             // When the glyphs don't fit, the other spaces shrink to dots, as in Arc.
             ViewThatFits(in: .horizontal) {
@@ -1755,19 +1763,55 @@ private struct BottomBar: View {
         .overlay(alignment: .bottomTrailing) {
             if showsNewMenu {
                 NewMenu(isPresented: $showsNewMenu)
+                    .padding(.bottom, MenuCallout.arrowHeight)
                     // Its own height, not the 38pt bar's the overlay offers it.
                     .fixedSize()
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+                    // White with dark text on any sidebar, as in Arc. Solid, so the arrow and
+                    // the card read as one shape with no seam between them.
+                    .environment(\.colorScheme, .light)
+                    .background {
+                        MenuCallout(arrowFromTrailing: Self.arrowFromTrailing)
+                            .fill(.white)
+                            .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+                            .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
+                    }
                     .dismissesOnOutsideClick { withAnimation(.snappy(duration: 0.15)) { showsNewMenu = false } }
                     .transition(.scale(scale: 0.94, anchor: .bottomTrailing).combined(with: .opacity))
-                    // Clear of the sidebar's edge, and just above the bar.
-                    .padding(.trailing, 10)
-                    .padding(.bottom, Self.barHeight + 4)
+                    // A few points clear of the sidebar's edge, its arrow over the button.
+                    .padding(.trailing, Self.menuTrailingInset)
+                    .padding(.bottom, Self.barHeight + 1)
             }
         }
         // Line the outer glyphs up with the side margins.
         .padding(.horizontal, -5)
+    }
+}
+
+/// A menu card with an arrow on its bottom edge pointing at the button it came from, drawn as
+/// one shape. The corner by the arrow is tighter so the arrow can sit near it.
+struct MenuCallout: Shape {
+    static let arrowHeight: CGFloat = 8
+    /// The arrow's tip, measured from the card's trailing edge.
+    var arrowFromTrailing: CGFloat
+    var cornerRadius: CGFloat = 12
+    private let halfWidth: CGFloat = 8
+
+    func path(in rect: CGRect) -> Path {
+        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - Self.arrowHeight)
+        let tipX = min(max(rect.maxX - arrowFromTrailing, rect.minX + cornerRadius + halfWidth), rect.maxX - halfWidth - 2)
+        // The corner next to the arrow only as round as the room beside the arrow allows.
+        let nearCorner = max(min(cornerRadius, rect.maxX - (tipX + halfWidth)), 3)
+        var path = UnevenRoundedRectangle(cornerRadii: .init(topLeading: cornerRadius, bottomLeading: cornerRadius,
+                                                             bottomTrailing: nearCorner, topTrailing: cornerRadius),
+                                          style: .continuous).path(in: body)
+        // Soft shoulders and a slightly rounded tip, overlapping the card so no hairline shows.
+        path.move(to: CGPoint(x: tipX - halfWidth - 3, y: body.maxY - 1))
+        path.addQuadCurve(to: CGPoint(x: tipX - 1.6, y: rect.maxY - 1.2), control: CGPoint(x: tipX - halfWidth + 1, y: body.maxY))
+        path.addQuadCurve(to: CGPoint(x: tipX + 1.6, y: rect.maxY - 1.2), control: CGPoint(x: tipX, y: rect.maxY + 0.4))
+        path.addQuadCurve(to: CGPoint(x: min(tipX + halfWidth + 3, rect.maxX - nearCorner), y: body.maxY - 1),
+                          control: CGPoint(x: tipX + halfWidth - 1, y: body.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 
