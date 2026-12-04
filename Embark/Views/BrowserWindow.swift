@@ -354,7 +354,14 @@ struct BrowserWindow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let space = store.selectedSpace, let profile = store.profile(for: space), let tab = store.selectedTab {
+        if store.isLibraryOpen, store.librarySection == .notes {
+            // The Library's Notes is a notes app: the list in the sidebar, the note here.
+            if let id = store.libraryNoteID, let note = store.noteTab(id) {
+                NoteView(tab: note)
+            } else {
+                LibraryNoteEmptyPage()
+            }
+        } else if let space = store.selectedSpace, let profile = store.profile(for: space), let tab = store.selectedTab {
             Group {
                 if let id = pool.fullscreenTabID, visibleTabIDs.contains(id), let fullscreenTab = space.pageTab(id) {
                     // Only the full-screen pane, filling the window.
@@ -996,5 +1003,17 @@ private struct WindowReader: NSViewRepresentable {
                 MainActor.assumeIsolated { isTracking = false }
             },
         ]
+    }
+}
+
+/// The Library's Notes with nothing picked.
+private struct LibraryNoteEmptyPage: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "note.text").font(.system(size: 34)).foregroundStyle(.tertiary)
+            Text("Pick a note, or make a new one").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
     }
 }

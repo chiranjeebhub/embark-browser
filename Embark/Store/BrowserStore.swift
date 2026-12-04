@@ -216,6 +216,43 @@ final class BrowserStore {
         }
     }
 
+    /// The note open in the Library's Notes, beside the list.
+    var libraryNoteID: BrowserTab.ID?
+
+    /// A note in any space.
+    func noteTab(_ id: BrowserTab.ID) -> BrowserTab? {
+        spaces.lazy.compactMap { $0.tabs.first { $0.id == id && $0.isNote } }.first
+    }
+
+    /// A new note at the top of the current space's tabs, without switching to it: for the
+    /// Library's Notes, which shows it beside the list.
+    @discardableResult
+    func addNote() -> BrowserTab.ID {
+        let tab = BrowserTab.newNote()
+        mutateSelectedSpace { $0.tabs.insert(tab, at: 0) }
+        return tab.id
+    }
+
+    /// Deletes a note from whichever space has it. It goes to that space's archived tabs, so it
+    /// can be brought back.
+    func deleteNote(_ id: BrowserTab.ID) {
+        guard let s = spaces.firstIndex(where: { space in space.tabs.contains { $0.id == id && $0.isNote } }) else { return }
+        updateSpace(spaces[s].id) { space in
+            guard let i = space.tabs.firstIndex(where: { $0.id == id }) else { return }
+            let note = space.tabs.remove(at: i)
+            space.recentlyClosed = Array(((space.recentlyClosed ?? []) + [note]).suffix(Self.recentlyClosedLimit))
+            space.splits = space.splits?.compactMap { split in
+                var split = split
+                split.tabIDs.removeAll { $0 == id }
+                guard split.tabIDs.count >= 2 else { return nil }
+                split.evenOut()
+                return split
+            }
+            if space.selectedTabID == id { space.selectedTabID = space.tabs.first { $0.isUnloaded != true }?.id }
+        }
+        if libraryNoteID == id { libraryNoteID = nil }
+    }
+
     func updateNote(_ id: BrowserTab.ID, text: String) {
         guard let index = spaces.firstIndex(where: { space in space.tabs.contains { $0.id == id } }) else { return }
         spaces[index].updateNote(id, text: text)

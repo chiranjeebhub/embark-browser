@@ -7,10 +7,10 @@ enum Note {
     static let url = URL(string: "embark://note")!
     static let untitled = "New Note"
 
-    /// A note is called by its first line with something on it.
+    /// A note is called by its first line with words on it, its Markdown marks left out.
     static func title(for text: String) -> String {
         let line = text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { NoteMarkdown.plainText(String($0)) }
             .first { !$0.isEmpty } ?? ""
         return line.isEmpty ? untitled : String(line.prefix(60))
     }
@@ -44,7 +44,8 @@ enum LibraryNotes {
         let spaceName: String
         let spaceIcon: String?
         var id: BrowserTab.ID { tab.id }
-        var title: String { tab.displayTitle }
+        /// A name given in the sidebar, else the note's first line.
+        var title: String { tab.customTitle ?? Note.title(for: tab.note ?? "") }
         /// The first line of text after the title, for the row's second line.
         var preview: String { LibraryNotes.preview(of: tab.note ?? "") }
     }
@@ -62,7 +63,7 @@ enum LibraryNotes {
     /// The text after the first line, on one line, or nothing for a note that's only a title.
     static func preview(of text: String) -> String {
         let lines = text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { NoteMarkdown.plainText(String($0)) }
             .filter { !$0.isEmpty }
         return String(lines.dropFirst().joined(separator: " ").prefix(120))
     }

@@ -595,7 +595,8 @@ private func loadFiles(in folders: [URL], extensions: Set<String>? = nil) async 
 
 // MARK: - Sections
 
-/// Every note in every space, last edited first: click one to open it in its space.
+/// Every note in every space, last used first, like a notes app: click one and it opens on
+/// the right, where the page would be, with the list staying here.
 private struct LibraryNotesList: View {
     let query: String
     @Environment(BrowserStore.self) private var store
@@ -617,24 +618,32 @@ private struct LibraryNotesList: View {
                                                    : "No note mentions “\(query)”.")
             } else {
                 LibraryGroupedList(groups: LibraryGroups.grouped(notes) { $0.tab.lastActive }) { note in
-                    LibraryNoteRow(note: note)
-                        .onTapGesture { open(note) }
+                    LibraryNoteRow(note: note, isSelected: note.id == store.libraryNoteID)
+                        .onTapGesture { store.libraryNoteID = note.id }
+                        .contextMenu {
+                            Button("Show in Space") { showInSpace(note) }
+                            Divider()
+                            Button("Delete Note", role: .destructive) {
+                                withAnimation(.snappy(duration: 0.2)) { store.deleteNote(note.id) }
+                            }
+                        }
                 }
             }
         }
-    }
-
-    private func open(_ note: LibraryNotes.Item) {
-        withAnimation(.snappy(duration: 0.2)) {
-            store.selectSpace(note.spaceID)
-            store.selectTab(note.id)
-            store.isLibraryOpen = false
+        // The newest note shows when the section opens, as in a notes app.
+        .onAppear {
+            if store.libraryNoteID.flatMap(store.noteTab) == nil { store.libraryNoteID = notes.first?.id }
         }
     }
 
     private func newNote() {
+        withAnimation(.snappy(duration: 0.2)) { store.libraryNoteID = store.addNote() }
+    }
+
+    private func showInSpace(_ note: LibraryNotes.Item) {
         withAnimation(.snappy(duration: 0.2)) {
-            store.newNote()
+            store.selectSpace(note.spaceID)
+            store.selectTab(note.id)
             store.isLibraryOpen = false
         }
     }
@@ -642,6 +651,7 @@ private struct LibraryNotesList: View {
 
 private struct LibraryNoteRow: View {
     let note: LibraryNotes.Item
+    let isSelected: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -668,6 +678,12 @@ private struct LibraryNoteRow: View {
             Spacer(minLength: 0)
         }
         .modifier(LibraryRowBackground())
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 1.5)
+            }
+        }
     }
 }
 
