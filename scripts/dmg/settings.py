@@ -1,5 +1,5 @@
 # dmgbuild settings for the installer window. scripts/make-dmg.sh passes the app and the
-# background with -D. Icon positions match the plates drawn by make-background.py.
+# background with -D. Icon positions match the card drawn by make-background.py.
 import os.path
 
 app = defines["app"]
@@ -27,4 +27,4 @@ arrange_by = None
 icon_size = 112
 text_size = 13
 label_pos = "bottom"
-icon_locations = {name: (170, 182), "Applications": (490, 182)}
+icon_locations = {name: (180, 142), "Applications": (480, 142)}
