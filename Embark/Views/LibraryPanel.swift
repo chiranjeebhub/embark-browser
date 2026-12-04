@@ -668,7 +668,6 @@ private struct LibraryNoteRow: View {
             Spacer(minLength: 0)
         }
         .modifier(LibraryRowBackground())
-        .help(note.title)
     }
 }
 
