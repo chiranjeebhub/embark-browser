@@ -44,5 +44,18 @@
 	<true/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>3600</integer>
+	<!-- Private iCloud container for syncing Spaces, Favorites, Folders and Bookmarks. -->
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.chiranjeebhub.kite</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<false/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Kite</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

@@ -41,6 +41,7 @@ struct SettingsView: View {
         case .general: GeneralSettings()
         case .appearance: AppearanceSettings()
         case .profiles: ProfilesSettings()
+        case .sync: SyncSettings()
         case .passwords: PasswordsSettings()
         case .autofill: AutofillSettings()
         case .privacy: PrivacySettings()

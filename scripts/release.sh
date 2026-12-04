@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Builds, signs, packages, and publishes a Kite release to GitHub Releases with a signed
-# Sparkle appcast.xml so installed copies update themselves in-app.
+# Builds, signs (Apple Developer ID + Hardened Runtime + iCloud provisioning), optionally
+# notarizes, packages, and publishes a Kite release to GitHub Releases with a signed Sparkle
+# appcast.xml so installed copies update themselves in-app.
 #
 # Usage:
 #   scripts/release.sh 0.2.0
-#   scripts/release.sh 0.2.0 --notes "Faster tab switching and cleaner onboarding."
+#   scripts/release.sh 0.2.0 --notes "iCloud Sync and Apple Developer ID signing."
 #   scripts/release.sh 0.2.0 --replace   # overwrite an existing release of the same tag
 #
-# Needs:
-#   - gh signed in with push access to chiranjeebhub/embark-browser
-#   - local signing identity created by scripts/sign-local.sh
-#   - Sparkle EdDSA private key in login keychain (account dev.embark.browser; see scripts/setup-updates.sh)
+# Optional notarization:
+#   Store Apple notarytool credentials once:
+#     xcrun notarytool store-credentials kite-notary --apple-id YOU@EMAIL --team-id 4TK5PNR392
+#   Then scripts/release.sh automatically notarizes & staples every release (or pass --skip-notarize).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,11 +20,13 @@ cd "$ROOT"
 REPO="${REPO:-chiranjeebhub/embark-browser}"
 SPARKLE_VERSION=2.9.6
 ACCOUNT=dev.embark.browser
+NOTARY_PROFILE="${NOTARY_PROFILE:-kite-notary}"
 
 VERSION=""
 NOTES=""
 REPLACE=0
 ALLOW_DIRTY=0
+SKIP_NOTARIZE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,6 +40,10 @@ while [ $# -gt 0 ]; do
       ;;
     --allow-dirty)
       ALLOW_DIRTY=1
+      shift
+      ;;
+    --skip-notarize)
+      SKIP_NOTARIZE=1
       shift
       ;;
     -h|--help)
@@ -56,7 +63,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$VERSION" ] || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-  echo "Usage: scripts/release.sh <version> [--notes \"...\"] [--replace]" >&2
+  echo "Usage: scripts/release.sh <version> [--notes \"...\"] [--replace] [--skip-notarize]" >&2
   echo "Example: scripts/release.sh 0.2.0" >&2
   exit 1
 fi
@@ -77,19 +84,18 @@ TOOLS="$ROOT/build/sparkle-tools/$SPARKLE_VERSION"
 
 mkdir -p "$OUT_DIR" "$TOOLS"
 
-# Cache Sparkle's sign_update binary locally so subsequent releases don't re-download it.
 if [ ! -x "$TOOLS/bin/sign_update" ]; then
-  echo "Downloading Sparkle $SPARKLE_VERSION signing tools…"
+  echo "Downloading Sparkle $SPARKLE_VERSION signing tools..."
   curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
     | tar -xJ -C "$TOOLS" ./bin/sign_update
 fi
 
 if command -v xcodegen >/dev/null 2>&1; then
-  echo "Syncing Xcode project…"
+  echo "Syncing Xcode project..."
   xcodegen generate >/dev/null
 fi
 
-echo "Building Kite $VERSION (build $BUILD)…"
+echo "Building Kite $VERSION (build $BUILD)..."
 xcodebuild \
   -project Embark.xcodeproj \
   -scheme EmbarkChromium \
@@ -106,24 +112,46 @@ xcodebuild \
 APP="$DERIVED/Build/Products/Release-chromium/Kite.app"
 [ -d "$APP" ] || { echo "Expected built app at $APP" >&2; exit 1; }
 
-echo "Signing Kite.app…"
+echo "Signing Kite.app..."
 scripts/sign-local.sh "$APP"
 
 ZIP="$OUT_DIR/Kite-$VERSION.zip"
 DMG="$OUT_DIR/Kite-$VERSION.dmg"
 APPCAST="$OUT_DIR/appcast.xml"
 
-echo "Packaging ${ZIP} and ${DMG}..."
 rm -f "$ZIP" "$DMG" "$APPCAST"
+
+# Notarize if a notarytool keychain profile is configured on this Mac.
+NOTARIZED=0
+if [ "$SKIP_NOTARIZE" -eq 0 ] && xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+  echo "Submitting Kite.app for Apple notarization (profile: $NOTARY_PROFILE)..."
+  ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+  xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  echo "Stapling notarization ticket to Kite.app..."
+  xcrun stapler staple "$APP"
+  rm -f "$ZIP"
+  NOTARIZED=1
+else
+  echo "Note: Skipping notarization (no notarytool profile '$NOTARY_PROFILE')."
+  echo "      Enable once with: xcrun notarytool store-credentials $NOTARY_PROFILE --apple-id <your-apple-id> --team-id 4TK5PNR392"
+fi
+
+echo "Packaging ${ZIP} and ${DMG}..."
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 scripts/make-dmg.sh "$APP" "$DMG"
+
+if [ "$NOTARIZED" -eq 1 ]; then
+  echo "Notarizing and stapling ${DMG}..."
+  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DMG"
+fi
 
 # Unregister and delete DerivedData so Spotlight never indexes a duplicate Kite.app.
 LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 "$LSREG" -u "$APP" 2>/dev/null || true
 rm -rf "$DERIVED"
 
-echo "Signing update archive with Sparkle EdDSA key…"
+echo "Signing update archive with Sparkle EdDSA key..."
 SIGNATURE="$("$TOOLS/bin/sign_update" --account "$ACCOUNT" "$ZIP")"
 echo "  $SIGNATURE"
 
@@ -169,7 +197,6 @@ cat <<DONE
 Published Kite $VERSION (build $BUILD)!
   Release: https://github.com/$REPO/releases/tag/$TAG
   Appcast: https://github.com/$REPO/releases/latest/download/appcast.xml
+  Notarized: $NOTARIZED
   Artifacts: $DMG, $ZIP
-
-Installed copies of Kite can now update via Kite ▸ Check for Updates… (or automatically in-app).
 DONE

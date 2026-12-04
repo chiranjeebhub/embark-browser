@@ -74,16 +74,30 @@ final class BrowserStore {
     static let recentlyClosedLimit = 100
 
     static let supportDirectory: URL = {
-        // EMBARK_DATA_DIR runs Embark with other spaces, history and Chromium profiles, e.g. a
-        // fresh set for scripts/bench, leaving your own untouched.
-        let override = ProcessInfo.processInfo.environment["EMBARK_DATA_DIR"].flatMap { $0.isEmpty ? nil : $0 }
-        // Symlinks resolved, since Chromium wants profile folders inside its root folder by
-        // their real path (/var/folders is really /private/var/folders).
-        let dir = override.map { URL(filePath: $0, directoryHint: .isDirectory).resolvingSymlinksInPath() }
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "Embark", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        // EMBARK_DATA_DIR / KITE_DATA_DIR runs Kite with an isolated data folder (e.g. scripts/bench).
+        let env = ProcessInfo.processInfo.environment
+        let override = (env["KITE_DATA_DIR"] ?? env["EMBARK_DATA_DIR"]).flatMap { $0.isEmpty ? nil : $0 }
+        let fm = FileManager.default
+        if let override {
+            let dir = URL(filePath: override, directoryHint: .isDirectory).resolvingSymlinksInPath()
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
+        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let kiteDir = appSupport.appending(path: "Kite", directoryHint: .isDirectory)
+        let legacyDir = appSupport.appending(path: "Embark", directoryHint: .isDirectory)
+        if !fm.fileExists(atPath: kiteDir.path) {
+            try? fm.createDirectory(at: kiteDir, withIntermediateDirectories: true)
+            // One-time carry-over of spaces and history from earlier Embark/Kite installs.
+            for name in ["state.json", "history.json"] {
+                let src = legacyDir.appending(path: name)
+                let dst = kiteDir.appending(path: name)
+                if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) {
+                    try? fm.copyItem(at: src, to: dst)
+                }
+            }
+        }
+        return kiteDir
     }()
 
     /// A window showing `spaceID`, or the space used last.

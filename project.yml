@@ -6,7 +6,7 @@
 #   EmbarkHelper    Chromium's helper process, embedded into EmbarkChromium.
 name: Embark
 options:
-  bundleIdPrefix: dev.embark
+  bundleIdPrefix: com.chiranjeebhub
   deploymentTarget:
     macOS: "26.0"
 packages:
@@ -15,6 +15,8 @@ packages:
     from: 2.9.0
 settings:
   base:
+    DEVELOPMENT_TEAM: "4TK5PNR392"
+    ENABLE_HARDENED_RUNTIME: YES
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MARKETING_VERSION: "0.1.0"
@@ -50,7 +52,8 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Kite
-        PRODUCT_BUNDLE_IDENTIFIER: dev.embark.browser
+        PRODUCT_BUNDLE_IDENTIFIER: com.chiranjeebhub.kite
+        CODE_SIGN_ENTITLEMENTS: Embark/App/Kite.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Embark/App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Kite
@@ -74,7 +77,8 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Kite
-        PRODUCT_BUNDLE_IDENTIFIER: dev.embark.browser
+        PRODUCT_BUNDLE_IDENTIFIER: com.chiranjeebhub.kite
+        CODE_SIGN_ENTITLEMENTS: Embark/App/Kite.entitlements
         # Separate output folder so this app doesn't overwrite the WebKit build of the same name.
         CONFIGURATION_BUILD_DIR: "$(BUILD_DIR)/$(CONFIGURATION)-chromium"
         GENERATE_INFOPLIST_FILE: YES
@@ -103,7 +107,8 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Kite Helper
-        PRODUCT_BUNDLE_IDENTIFIER: dev.embark.browser.helper
+        PRODUCT_BUNDLE_IDENTIFIER: com.chiranjeebhub.kite.helper
+        CODE_SIGN_ENTITLEMENTS: Embark/Engine/CEF/KiteHelper.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_LSUIElement: YES
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/cef"
@@ -120,5 +125,5 @@ targets:
       - path: Embark/Models
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.embark.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.chiranjeebhub.kite.tests
         GENERATE_INFOPLIST_FILE: YES

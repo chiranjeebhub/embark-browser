@@ -53,12 +53,22 @@ git commit -am "Add the update public key" && git push
 Back up the private key (Keychain Access, item "Private key for signing Sparkle updates",
 account `dev.embark.browser`). If it is lost, installed copies can't accept new updates.
 
-## Signing, Gatekeeper and what users see
+## Signing, notarization, Gatekeeper and what users see
 
-Kite is signed with a consistent self-signed identity (`"Embark Local Dev"`):
+`scripts/sign-local.sh` automatically signs Kite with **`Developer ID Application` (Team `4TK5PNR392`)**,
+Hardened Runtime, and Apple secure timestamps when present in the login keychain (falling back to a
+local self-signed identity for contributors without a Developer ID):
 
-- **First install:** macOS may show a one-time Gatekeeper prompt (Open Anyway in System Settings ▸
-  Privacy & Security, or `xattr -dr com.apple.quarantine /Applications/Kite.app`).
-- **In-app updates:** Sparkle verifies the EdDSA signature and matching code-signing certificate,
-  clears quarantine, swaps the app, and relaunches — no Gatekeeper prompt and macOS keeps Keychain
-  `"Always Allow"` permissions intact across updates.
+- **Zero Keychain re-prompts across updates:** macOS trusts Apple Developer ID certificates on every
+  Mac, so Keychain **"Always Allow"** persists automatically across every Sparkle update.
+- **Notarization (optional, removes first-launch Gatekeeper warning):** Store your Apple notarytool
+  credentials once:
+  ```sh
+  xcrun notarytool store-credentials kite-notary --apple-id <your-apple-id> --team-id 4TK5PNR392
+  ```
+  After that, `scripts/release.sh` automatically notarizes and staples both `Kite.app` and `Kite-<version>.dmg`.
+- **Private iCloud container provisioning (optional):** Kite syncs immediately via iCloud Drive
+  (`iCloud Drive/Kite`). To upgrade to the hidden private container (`iCloud.com.chiranjeebhub.kite`),
+  sign into your Apple Account in **Xcode ▸ Settings ▸ Accounts** once and export a **Direct Distribution**
+  archive so Xcode caches `Mac Team Direct Provisioning Profile: com.chiranjeebhub.kite`; `scripts/sign-local.sh`
+  will then embed it automatically on every release.

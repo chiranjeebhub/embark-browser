@@ -13,6 +13,7 @@ struct EmbarkApp: App {
             PreferenceKey.peeksAtEdge: true,
             PreferenceKey.opensLinksInLittleWindow: true,
             PreferenceKey.blocksAdsAndTrackers: true,
+            PreferenceKey.iCloudSyncEnabled: true,
         ])
     }
 
@@ -107,9 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Perf.reach(.appReady)
-        // Defer Sparkle startup off the launch critical path; it starts on demand if opened sooner.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            MainActor.assumeIsolated { AppUpdater.shared.start() }
+        // Defer Sparkle & iCloud Sync startup off the launch critical path; both start on demand if opened sooner.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            MainActor.assumeIsolated {
+                CloudSyncStore.shared.start(library: BrowserLibrary.shared)
+                AppUpdater.shared.start()
+            }
         }
         // A link that launched Embark waits for a browser window, and SwiftUI opens none when
         // the launch comes with a link. Open it right away the way File ▸ New Window does,

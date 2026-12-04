@@ -8,7 +8,7 @@ extension PreferenceKey {
 /// One page of Settings. To add a page, add a case here, its look below, and its view in
 /// `SettingsView.page(_:)`; its rows go in `SettingsSearch.index` so search finds them.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, profiles, passwords, autofill, privacy, shortcuts, updates, about
+    case general, appearance, profiles, sync, passwords, autofill, privacy, shortcuts, updates, about
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "General"
         case .appearance: "Appearance"
         case .profiles: "Profiles"
+        case .sync: "iCloud Sync"
         case .passwords: "Passwords"
         case .autofill: "Autofill"
         case .privacy: "Privacy"
@@ -31,6 +32,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "Your default browser, search, tabs and links from other apps."
         case .appearance: "How the sidebar looks and where it sits."
         case .profiles: "Separate logins, cookies, history and extensions."
+        case .sync: "Keep Spaces, Favorites, Folders and Bookmarks in sync across Macs."
         case .passwords: "Logins saved in your Mac’s Keychain."
         case .autofill: "Addresses and cards, filled into forms for you."
         case .privacy: "Cookies, sign-ins and what sites can use."
@@ -45,6 +47,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .appearance: "paintpalette.fill"
         case .profiles: "person.2.fill"
+        case .sync: "icloud.fill"
         case .passwords: "key.fill"
         case .autofill: "creditcard.fill"
         case .privacy: "hand.raised.fill"
@@ -60,6 +63,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: [Color(white: 0.62), Color(white: 0.42)]
         case .appearance: [Color(red: 1, green: 0.45, blue: 0.62), Color(red: 0.62, green: 0.32, blue: 0.95)]
         case .profiles: [Color(red: 0.3, green: 0.7, blue: 1), Color(red: 0.2, green: 0.42, blue: 0.95)]
+        case .sync: [Color(red: 0.28, green: 0.78, blue: 1), Color(red: 0.14, green: 0.46, blue: 0.96)]
         case .passwords: [Color(red: 0.55, green: 0.6, blue: 0.68), Color(red: 0.32, green: 0.36, blue: 0.44)]
         case .autofill: [Color(red: 1, green: 0.72, blue: 0.3), Color(red: 0.95, green: 0.48, blue: 0.16)]
         case .privacy: [Color(red: 0.36, green: 0.55, blue: 1), Color(red: 0.25, green: 0.3, blue: 0.85)]
@@ -98,6 +102,7 @@ enum SettingsSearch {
         Item(pane: .profiles, title: "Profiles", keywords: "accounts logins separate work personal name color"),
         Item(pane: .profiles, title: "Extensions", keywords: "chrome web store add-ons plugins"),
         Item(pane: .profiles, title: "Browsing data", keywords: "clear cache cookies history storage"),
+        Item(pane: .sync, title: "Sync with iCloud", keywords: "icloud sync bookmarks favorites spaces folders devices apple account backup"),
         Item(pane: .passwords, title: "Saved passwords", keywords: "logins keychain autofill import export csv"),
         Item(pane: .autofill, title: "Addresses", keywords: "autofill shipping billing home street postal zip phone email forms"),
         Item(pane: .autofill, title: "Payment cards", keywords: "autofill credit debit card visa mastercard amex checkout touch id"),

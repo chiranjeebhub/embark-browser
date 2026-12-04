@@ -65,7 +65,7 @@ final class BrowserLibrary {
         lastSelectedSpaceID = space.id
     }
 
-    private func save() {
+    private func save(notifySync: Bool = true) {
         guard persists, !isLoading else { return }
         saveGeneration += 1
         let generation = saveGeneration
@@ -74,6 +74,25 @@ final class BrowserLibrary {
             guard library.saveGeneration == generation else { return }
             library.writeNow()
         }
+        if notifySync {
+            Task { @MainActor in CloudSyncStore.shared.localLibraryChanged() }
+        }
+    }
+
+    /// Applies merged profiles and spaces pulled from iCloud without triggering a push loop.
+    @MainActor
+    func applySynced(profiles nextProfiles: [Profile], spaces nextSpaces: [Space]) {
+        guard persists else { return }
+        isLoading = true
+        profiles = nextProfiles
+        spaces = nextSpaces
+        if let selected = lastSelectedSpaceID, !spaces.contains(where: { $0.id == selected }) {
+            lastSelectedSpaceID = spaces.first?.id
+        } else if lastSelectedSpaceID == nil {
+            lastSelectedSpaceID = spaces.first?.id
+        }
+        isLoading = false
+        save(notifySync: false)
     }
 
     /// Encoding and writing happen off the main thread, in order, so a big library (imported

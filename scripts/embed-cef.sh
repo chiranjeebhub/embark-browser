@@ -75,7 +75,7 @@ for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   fi
   plutil -replace CFBundleExecutable -string "$name" "$dest/Contents/Info.plist"
   plutil -replace CFBundleName -string "$name" "$dest/Contents/Info.plist"
-  plutil -replace CFBundleIdentifier -string "dev.embark.browser.helper${id_suffix:+.$id_suffix}" "$dest/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string "com.chiranjeebhub.kite.helper${id_suffix:+.$id_suffix}" "$dest/Contents/Info.plist"
 done
 
 # A CEF built with proprietary codecs (scripts/build-cef.sh) plays H.264 itself, so Embark keeps
