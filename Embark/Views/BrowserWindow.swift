@@ -615,10 +615,7 @@ private struct PageLoadingGlow: View {
         let isLoading = pool.loadingProgress[tabID] != nil
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 3)
-            // Blurred once into a texture; the pulse only fades it, instead of the window
-            // server blurring the page-sized ring again on every frame while a page loads.
             RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(color, lineWidth: 10).blur(radius: 10)
-                .drawingGroup()
                 .opacity(pulse ? 1 : 0.55)
         }
         .opacity(isLoading ? 1 : 0)
