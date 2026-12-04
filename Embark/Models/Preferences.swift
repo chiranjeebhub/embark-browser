@@ -5,6 +5,8 @@ import Foundation
 enum PreferenceKey {
     static let searchEngine = "searchEngine"
     static let archiveAfter = "archiveAfter"
+    /// Where a link from a favorite to another site opens: a Peek card or a new tab.
+    static let favoriteLinksOpenIn = "favoriteLinksOpenIn"
     /// Pinned tabs and favorites load in the background after launch. On unless turned off.
     static let preloadsPinnedTabs = "preloadsPinnedTabs"
     static let sidebarSide = "sidebarSide"
@@ -62,6 +64,26 @@ enum SearchEngine: String, CaseIterable, Identifiable {
 
     static func current(_ defaults: UserDefaults = .standard) -> SearchEngine {
         defaults.string(forKey: PreferenceKey.searchEngine).flatMap(SearchEngine.init) ?? .google
+    }
+}
+
+/// Where a link on a favorite's page that leads to another site opens.
+enum FavoriteLinkOpening: String, CaseIterable, Identifiable {
+    /// A card over the page, as in Arc: close it to go back, or keep it as a tab.
+    case peek
+    case newTab
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .peek: "Peek"
+        case .newTab: "New Tab"
+        }
+    }
+
+    static func current(_ defaults: UserDefaults = .standard) -> FavoriteLinkOpening {
+        defaults.string(forKey: PreferenceKey.favoriteLinksOpenIn).flatMap(Self.init(rawValue:)) ?? .peek
     }
 }
 

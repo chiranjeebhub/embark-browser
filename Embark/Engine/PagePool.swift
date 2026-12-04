@@ -797,7 +797,7 @@ final class PagePool: BrowserPageDelegate {
         // favorite's own page stays put and the tab list doesn't fill up.
         if let id = tabIDs[ObjectIdentifier(page)],
            let favorite = store.spaces.lazy.compactMap({ $0.favorite(withPage: id) }).first,
-           url.host() != favorite.url.host(), store.peekTab == nil {
+           url.host() != favorite.url.host(), store.peekTab == nil, FavoriteLinkOpening.current() == .peek {
             store.peek(url)
             return
         }

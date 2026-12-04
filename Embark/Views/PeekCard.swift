@@ -37,8 +37,13 @@ struct PeekCard: View {
                 .frame(height: 34)
                 PageHost(tab: tab, profile: profile)
             }
-            .clipShape(.rect(cornerRadius: 12))
-            .background(RoundedRectangle(cornerRadius: 12).fill(.background))
+            // The background inside the clip, so no light hairline shows past the page's edge.
+            .background(.background)
+            .clipShape(.rect(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)
+            }
             .cardShadow(cornerRadius: 12, color: .black.opacity(0.3), radius: 24, y: 8)
             .padding(.horizontal, 48)
             .padding(.vertical, 28)

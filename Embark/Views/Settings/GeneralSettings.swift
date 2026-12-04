@@ -10,6 +10,7 @@ struct GeneralSettings: View {
     @State private var showsImport = false
 
     @AppStorage(PreferenceKey.preloadsPinnedTabs) private var preloadsPinnedTabs = true
+    @AppStorage(PreferenceKey.favoriteLinksOpenIn) private var favoriteLinksOpenIn = FavoriteLinkOpening.peek
 
     var body: some View {
         SettingsPage(pane: .general) {
@@ -51,6 +52,15 @@ struct GeneralSettings: View {
                     .labelsHidden()
                     // A pop-up rather than a segmented control, which left the label and its
                     // description three words wide.
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+                SettingRow("Links from favorites open in",
+                           detail: "A link on a favorite's page to another site. Peek shows it in a card over the page, which you can close or keep as a tab.") {
+                    Picker("Links from favorites open in", selection: $favoriteLinksOpenIn) {
+                        ForEach(FavoriteLinkOpening.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
                     .pickerStyle(.menu)
                     .fixedSize()
                 }
