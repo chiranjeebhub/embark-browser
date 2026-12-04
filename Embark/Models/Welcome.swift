@@ -78,4 +78,21 @@ enum Welcome {
     static func isFirstRun(seen: Bool, isFirstLaunch: Bool) -> Bool {
         !seen && isFirstLaunch
     }
+
+    /// The opening moment on the very first launch: Kite's colors sweep over the whole screen,
+    /// the icon lands, and it all clears to show the window. Times are in seconds.
+    enum Curtain {
+        enum Phase { case waiting, covering, leaving }
+
+        /// The colors take this long to reach the corners of the screen.
+        static let sweep = 0.8
+        /// The fade starts this long after the curtain appears.
+        static let hold = 1.8
+        static let fade = 0.6
+        static var total: Double { hold + fade }
+
+        static func phase(elapsed: Double) -> Phase {
+            elapsed <= 0 ? .waiting : elapsed < hold ? .covering : .leaving
+        }
+    }
 }

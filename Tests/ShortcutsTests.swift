@@ -52,6 +52,8 @@ struct ShortcutsTests {
         #expect(!Welcome.isFirstRun(seen: true, isFirstLaunch: true))
         #expect(!Welcome.isFirstRun(seen: false, isFirstLaunch: false))
         #expect(Welcome.Step.hello.previous == nil && Welcome.Step.ready.next == nil)
+        #expect(Welcome.Curtain.phase(elapsed: 0) == .waiting && Welcome.Curtain.phase(elapsed: 1) == .covering)
+        #expect(Welcome.Curtain.phase(elapsed: Welcome.Curtain.hold) == .leaving && Welcome.Curtain.sweep < Welcome.Curtain.hold)
         #expect(Welcome.Step.hello.position == nil && Welcome.Step.ready.position == nil)
         #expect(Welcome.Step.bringOver.position.map { [$0.index, $0.count] } == [1, 4])
         #expect(Welcome.Step.tour.position.map { [$0.index, $0.count] } == [4, 4])

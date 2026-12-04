@@ -121,6 +121,7 @@ struct BrowserWindow: View {
             let defaults = UserDefaults.standard
             if !store.isPrivate, Welcome.isFirstRun(seen: defaults.bool(forKey: PreferenceKey.hasSeenWelcome), isFirstLaunch: store.library.isFirstLaunch) {
                 store.showsWelcome = true
+                WelcomeCurtain.play()
             } else if !store.isPrivate {
                 defaults.set(true, forKey: PreferenceKey.hasSeenWelcome)
             }

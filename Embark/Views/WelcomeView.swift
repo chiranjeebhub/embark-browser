@@ -301,7 +301,7 @@ struct WelcomeView: View {
 
 /// Kite's blues, drifting slowly: a mesh of colors whose inner points wander. Drawn by the
 /// GPU as one gradient, so it costs next to nothing; still when Reduce Motion is on.
-private struct WelcomeBackdrop: View {
+struct WelcomeBackdrop: View {
     let isAnimated: Bool
 
     private static let colors: [Color] = [
