@@ -23,6 +23,7 @@ private struct ExtensionsPopover: View {
     @Binding var isPresented: Bool
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
+    @Environment(\.openSettings) private var openSettings
     @State private var extensions: [InstalledExtension] = []
     /// The extension whose popup is showing.
     @State private var opened: InstalledExtension?
@@ -57,7 +58,7 @@ private struct ExtensionsPopover: View {
             HStack {
                 Text("Extensions").font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Button("Manage") { open(URL(string: "chrome://extensions")!, title: "Extensions") }
+                Button("Manage") { manage() }
                     .buttonStyle(.link)
                     .font(.system(size: 12))
             }
@@ -136,25 +137,26 @@ private struct ExtensionsPopover: View {
         if let options = ext.optionsURL {
             Button("Options") { open(options, title: ext.name) }
         }
-        Button("Manage Extension") { open(manageURL(ext), title: ext.name) }
+        Button("Manage Extensions…") { manage() }
     }
 
     // MARK: Actions
 
-    /// Shows the popup; an extension without one opens its options, and a disabled one its
-    /// page in chrome://extensions so it can be turned on.
+    /// Shows the popup; an extension without one opens its options. A disabled one, or one
+    /// with neither, shows Settings ▸ Extensions: Kite's engine has no chrome://extensions.
     private func activate(_ ext: InstalledExtension) {
-        if !ext.isEnabled {
-            open(manageURL(ext), title: ext.name)
-        } else if ext.popupURL != nil {
+        if ext.isEnabled, ext.popupURL != nil {
             opened = ext
+        } else if ext.isEnabled, let options = ext.optionsURL {
+            open(options, title: ext.name)
         } else {
-            open(ext.optionsURL ?? manageURL(ext), title: ext.name)
+            manage()
         }
     }
 
-    private func manageURL(_ ext: InstalledExtension) -> URL {
-        URL(string: "chrome://extensions/?id=\(ext.id)")!
+    private func manage() {
+        isPresented = false
+        openSettings(.extensions)
     }
 
     private func open(_ url: URL, title: String) {

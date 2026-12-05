@@ -10,6 +10,15 @@ struct InstalledExtension: Identifiable, Hashable {
     let popupURL: URL?
     let optionsURL: URL?
     let isEnabled: Bool
+    var version: String = ""
+    /// The manifest's description, in the user's language.
+    var summary: String = ""
+    /// Chrome features it relies on that Kite's engine doesn't offer, so parts of it may not
+    /// work (see `ExtensionCatalog.limitations`).
+    var limitations: [String] = []
+
+    /// Its page in the Chrome Web Store.
+    var webStoreURL: URL { URL(string: "https://chromewebstore.google.com/detail/\(id)")! }
 }
 
 /// Reads the extensions Chromium installed into a profile folder. CEF has no API that lists
@@ -58,7 +67,21 @@ enum ExtensionCatalog {
             iconFile: icon(action?["default_icon"] ?? manifest["icons"], in: folder),
             popupURL: page(action?["default_popup"] as? String, id: id),
             optionsURL: page(options, id: id),
-            isEnabled: isEnabled(entry))
+            isEnabled: isEnabled(entry),
+            version: manifest["version"] as? String ?? "",
+            summary: (manifest["description"] as? String).map { localized($0, manifest: manifest, folder: folder, languages: languages) } ?? "",
+            limitations: limitations(of: manifest))
+    }
+
+    /// Kite shows Chromium pages inside its own window, which on macOS means CEF's Alloy style:
+    /// Chrome's own browser UI isn't there. Extensions built on these parts of it may not work.
+    static func limitations(of manifest: [String: Any]) -> [String] {
+        let permissions = Set((manifest["permissions"] as? [String] ?? []) + (manifest["optional_permissions"] as? [String] ?? []))
+        var found: [String] = []
+        if permissions.contains("sidePanel") || manifest["side_panel"] != nil { found.append("Chrome's side panel") }
+        if permissions.contains("debugger") { found.append("controlling tabs through Chrome's debugger") }
+        if permissions.contains("tabGroups") { found.append("tab groups") }
+        return found
     }
 
     /// Off when Chromium recorded a reason (a bitmask in older builds, a list in newer ones), or

@@ -185,7 +185,14 @@ struct CommandBar: View {
             close()
             run(action)
             return
-        case .go(let url): store.openTab(url)
+        case .go(let url):
+            // Kite's engine has no chrome:// pages; these open the matching Settings page.
+            if let pane = SettingsPane.forChromeURL(url) {
+                close()
+                openSettings(pane)
+                return
+            }
+            store.openTab(url)
         case .search(let q), .suggestion(let q):
             if let url = SearchEngine.current().url(searching: q) { store.openTab(url) }
         }

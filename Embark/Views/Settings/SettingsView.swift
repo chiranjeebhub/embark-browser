@@ -40,6 +40,7 @@ struct SettingsView: View {
         switch pane {
         case .general: GeneralSettings()
         case .appearance: AppearanceSettings()
+        case .extensions: ExtensionsSettings()
         case .profiles: ProfilesSettings()
         case .sync: SyncSettings()
         case .passwords: PasswordsSettings()

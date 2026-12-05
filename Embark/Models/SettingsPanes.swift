@@ -8,7 +8,7 @@ extension PreferenceKey {
 /// One page of Settings. To add a page, add a case here, its look below, and its view in
 /// `SettingsView.page(_:)`; its rows go in `SettingsSearch.index` so search finds them.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, shortcuts, profiles, sync, passwords, autofill, privacy, updates, about
+    case general, appearance, extensions, shortcuts, profiles, sync, passwords, autofill, privacy, updates, about
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"
         case .appearance: "Appearance"
+        case .extensions: "Extensions"
         case .profiles: "Profiles"
         case .sync: "iCloud Sync"
         case .passwords: "Passwords"
@@ -31,6 +32,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "Your default browser, search, tabs and links from other apps."
         case .appearance: "How the sidebar looks and where it sits."
+        case .extensions: "Chrome extensions in each profile."
         case .profiles: "Separate logins, cookies, history and extensions."
         case .sync: "Keep Spaces, Favorites, Folders and Bookmarks in sync across Macs."
         case .passwords: "Logins saved in your Mac’s Keychain."
@@ -46,6 +48,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape.fill"
         case .appearance: "paintpalette.fill"
+        case .extensions: "puzzlepiece.extension.fill"
         case .profiles: "person.2.fill"
         case .sync: "icloud.fill"
         case .passwords: "key.fill"
@@ -62,6 +65,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: [Color(white: 0.62), Color(white: 0.42)]
         case .appearance: [Color(red: 1, green: 0.45, blue: 0.62), Color(red: 0.62, green: 0.32, blue: 0.95)]
+        case .extensions: [Color(red: 0.36, green: 0.78, blue: 0.62), Color(red: 0.12, green: 0.55, blue: 0.5)]
         case .profiles: [Color(red: 0.3, green: 0.7, blue: 1), Color(red: 0.2, green: 0.42, blue: 0.95)]
         case .sync: [Color(red: 0.28, green: 0.78, blue: 1), Color(red: 0.14, green: 0.46, blue: 0.96)]
         case .passwords: [Color(red: 0.55, green: 0.6, blue: 0.68), Color(red: 0.32, green: 0.36, blue: 0.44)]
@@ -76,11 +80,29 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     /// Shown in the sidebar after a gap, away from the pages you change things on.
     var isFooter: Bool { self == .updates || self == .about }
 
+    /// The Settings page a `chrome://` address stands for: Kite's engine has no Chrome pages of
+    /// its own, so chrome://extensions and chrome://settings open Kite's.
+    static func forChromeURL(_ url: URL) -> SettingsPane? {
+        guard url.scheme?.lowercased() == "chrome" else { return nil }
+        let path = url.path().lowercased()
+        switch url.host()?.lowercased() {
+        case "extensions": return .extensions
+        case "settings":
+            if path.hasPrefix("/passwords") { return .passwords }
+            if path.hasPrefix("/autofill") || path.hasPrefix("/addresses") || path.hasPrefix("/payments") { return .autofill }
+            if path.hasPrefix("/privacy") || path.hasPrefix("/content") || path.hasPrefix("/cookies") { return .privacy }
+            if path.hasPrefix("/appearance") { return .appearance }
+            if path.hasPrefix("/help") { return .about }
+            return .general
+        default: return nil
+        }
+    }
+
     /// The sidebar's groups, with a little space between them: the browser itself, accounts
     /// and what syncs, then what's kept private.
     var group: Int {
         switch self {
-        case .general, .appearance, .shortcuts: 0
+        case .general, .appearance, .extensions, .shortcuts: 0
         case .profiles, .sync: 1
         case .passwords, .autofill, .privacy: 2
         case .updates, .about: 3
@@ -114,6 +136,7 @@ enum SettingsSearch {
         Item(pane: .general, title: "Default browser", keywords: "links other apps make default"),
         Item(pane: .general, title: "Search engine", keywords: "google duckduckgo bing brave kagi ecosia perplexity command bar"),
         Item(pane: .general, title: "Archive tabs after", keywords: "auto archive close old tabs library clean up"),
+        Item(pane: .extensions, title: "Extensions", keywords: "chrome web store add-ons plugins manage install options pin"),
         Item(pane: .general, title: "Links from favorites open in", keywords: "peek preview card popup link new tab window open"),
         Item(pane: .general, title: "Load pinned tabs at launch", keywords: "preload pinned favorites background startup keep alive memory"),
         Item(pane: .general, title: "Open links in Little windows", keywords: "little arc air traffic popup small window links other apps"),

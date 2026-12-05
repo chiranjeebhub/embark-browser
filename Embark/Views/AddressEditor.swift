@@ -16,6 +16,7 @@ struct AddressPillBoundsKey: SwiftUI.PreferenceKey {
 struct AddressEditor: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
+    @Environment(\.openSettings) private var openSettings
     @State private var query: String
     /// The address the editor opened with; suggestions show once the text differs from it.
     private let original: String
@@ -129,6 +130,12 @@ struct AddressEditor: View {
 
     /// Loads `url` in place of the current page. With no page open, it opens a tab.
     private func load(_ url: URL) {
+        // Kite's engine has no chrome:// pages; these open the matching Settings page.
+        if let pane = SettingsPane.forChromeURL(url) {
+            end()
+            openSettings(pane)
+            return
+        }
         if let tab = store.selectedTab {
             if let page = pool.existingPage(for: tab.id) {
                 page.load(url)

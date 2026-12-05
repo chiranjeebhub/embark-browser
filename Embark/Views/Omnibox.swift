@@ -133,6 +133,12 @@ enum Omnibox {
     static func url(from text: String) -> URL? {
         guard !text.isEmpty, !text.contains(" ") else { return nil }
         if text.hasPrefix("http://") || text.hasPrefix("https://") { return URL(string: text) }
+        // Browser pages: chrome://extensions and chrome://settings open Kite's Settings, extension
+        // pages open as tabs.
+        let lower = text.lowercased()
+        if lower.hasPrefix("chrome://") || lower.hasPrefix("chrome-extension://") || lower.hasPrefix("about:") {
+            return URL(string: text)
+        }
         guard text.contains("."), let url = URL(string: "https://\(text)"), url.host() != nil else { return nil }
         return url
     }
