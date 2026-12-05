@@ -190,21 +190,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let store, !pendingURLs.isEmpty else { return }
         store.isCreatingSpace = false
         let littleWindows = UserDefaults.standard.bool(forKey: PreferenceKey.opensLinksInLittleWindow)
+        var openedInBrowserWindow = false
         for url in pendingURLs {
             // A space with that site as a favorite gets it; otherwise it opens in a Little
             // window, or in the front window's space when those are turned off.
             if let spaceID = LinkRouting.space(for: url, in: store.spaces) {
                 store.selectSpace(spaceID)
                 store.openTab(url)
+                openedInBrowserWindow = true
             } else if littleWindows, let openWindow, let spaceID = store.selectedSpaceID {
                 let tab = BrowserTab(title: url.host() ?? url.absoluteString, url: url)
                 openWindow(id: "little", value: LittleWindowItem(tab: tab, spaceID: spaceID))
             } else {
                 store.openTab(url)
+                openedInBrowserWindow = true
             }
         }
         pendingURLs = []
         NSApp.activate()
+        // Activating Kite alone leaves you on the current desktop. Bringing forward the window
+        // the link opened in makes macOS switch to the desktop it's on. (A Little window opens
+        // on the desktop you're on, as in Arc.)
+        if openedInBrowserWindow, let window = store.hostWindow {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     #if ENGINE_CEF

@@ -51,6 +51,9 @@ final class BrowserStore {
     var pendingSplitTabID: BrowserTab.ID?
     /// The sidebar shows the Create a Space form instead of favorites and tabs.
     var isCreatingSpace = false
+    /// The browser window showing this store, so a link from another app can bring it forward
+    /// (and macOS switch to its desktop).
+    @ObservationIgnored weak var hostWindow: NSWindow?
     /// The theme picked in the Create a Space form, previewed on the window until it's created.
     var draftTheme: SpaceTheme?
     /// The folder whose name is being edited in the tab list.

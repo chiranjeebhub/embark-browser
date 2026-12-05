@@ -139,7 +139,7 @@ struct BrowserWindow: View {
         // Each space has its own light or dark. SwiftUI never resets the window after a dark
         // space when the next one follows the system, so the window is told directly.
         .onChange(of: theme.appearance, initial: true) { applyAppearance(theme.appearance) }
-        .onChange(of: window) { applyAppearance(theme.appearance) }
+        .onChange(of: window) { windowChanged(theme.appearance) }
         .ignoresSafeArea(.container, edges: .top)
         .animation(.smooth(duration: 0.35), value: store.selectedSpaceID)
         .task { await sleepIdleTabs() }
@@ -180,6 +180,13 @@ struct BrowserWindow: View {
             enteredFullScreenForPage = false
             if isFullScreen { window.toggleFullScreen(nil) }
         }
+    }
+
+    /// The window arrived: it takes the space's look, and the store remembers it so a link
+    /// from another app can bring it forward.
+    private func windowChanged(_ appearance: SpaceTheme.Appearance) {
+        store.hostWindow = window
+        applyAppearance(appearance)
     }
 
     private func applyAppearance(_ appearance: SpaceTheme.Appearance) {
