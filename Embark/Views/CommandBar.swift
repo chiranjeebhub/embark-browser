@@ -56,6 +56,19 @@ struct CommandBar: View {
             focused = true
             if results.isEmpty { results = matchingResults() }
         }
+        .task {
+            // Opened with a click (New Tab in the sidebar), the web page keeps the keyboard and
+            // the field's focus request loses to it. Take the keyboard from the page, then
+            // focus the field once it's in the window.
+            for delay in [0, 60, 200] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                if focused { return }
+                if let window = NSApp.keyWindow, !(window.firstResponder is NSTextView) {
+                    window.makeFirstResponder(nil)
+                }
+                focused = true
+            }
+        }
         .onChange(of: query) {
             highlighted = 0
             results = matchingResults()
